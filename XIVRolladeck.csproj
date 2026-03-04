@@ -1,0 +1,14 @@
+<Project Sdk="Dalamud.NET.Sdk/14.0.2">
+  
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Platforms>x64</Platforms>
+    <Nullable>enable</Nullable>
+    <AssemblyName>XIVRolladeck</AssemblyName>
+  </PropertyGroup>
+  
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+  </ItemGroup>
+</Project>
