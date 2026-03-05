@@ -13,6 +13,8 @@ public class MainWindow : Window, IDisposable
 {
     private readonly LiveDJService _service;
     private readonly DJCard _card;
+    private readonly VenueCard _venueCard;
+
 
     public MainWindow()
         : base("XIV Rolladeck##MainWindow",
@@ -20,6 +22,7 @@ public class MainWindow : Window, IDisposable
     {
         _service = new LiveDJService();
         _card = new DJCard();
+        _venueCard = new VenueCard();
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -163,45 +166,11 @@ public class MainWindow : Window, IDisposable
 
         foreach (var venue in venues)
         {
-            DrawVenueCard(venue);
+            _venueCard.Draw(venue);
         }
 
         ImGui.EndChild();
     }
-
-
-    private void DrawVenueCard(Venue venue)
-    {
-        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
-
-        if (venue.Dj != null)
-        {
-            if (!string.IsNullOrEmpty(venue.Dj.DataCenter) ||
-                !string.IsNullOrEmpty(venue.Dj.World))
-            {
-                ImGui.TextDisabled($"DC: {venue.Dj.DataCenter} | {venue.Dj.World}");
-            }
-            ImGui.TextDisabled($"Address: {venue.RawAddress}");
-            ImGui.Text($"DJ: {venue.Dj.DjName}");
-            ImGui.SameLine();
-            if (ImGui.Button($"Twitch##{venue.Dj.DjName}"))
-                Dalamud.Utility.Util.OpenLink(venue.Dj.TwitchUrl);
-            
-            
-            // Future actions:
-            // ImGui.SameLine();
-            // if (ImGui.Button($"Teleport##{venueName}")) { ... }
-        }
-
-        ImGui.Spacing();
-        ImGui.Separator(); 
-        ImGui.Spacing();
-    }
-
-
-        
-    
-
 
 
     private void DrawEmptyState(string message)
