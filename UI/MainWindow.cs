@@ -174,16 +174,14 @@ public class MainWindow : Window, IDisposable
     {
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
 
-        ImGui.TextDisabled($"Address: {venue.RawAddress}");
-
         if (venue.Dj != null)
         {
-            if (!string.IsNullOrEmpty(venue.Dj.DataCenter) &&
+            if (!string.IsNullOrEmpty(venue.Dj.DataCenter) ||
                 !string.IsNullOrEmpty(venue.Dj.World))
             {
                 ImGui.TextDisabled($"DC: {venue.Dj.DataCenter} | {venue.Dj.World}");
             }
-
+            ImGui.TextDisabled($"Address: {venue.RawAddress}");
             ImGui.Text($"DJ: {venue.Dj.DjName}");
             ImGui.SameLine();
             if (ImGui.Button($"Twitch##{venue.Dj.DjName}"))
