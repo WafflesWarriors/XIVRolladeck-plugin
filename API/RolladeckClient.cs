@@ -22,14 +22,15 @@ public class RolladeckClient : IDisposable
     {
         try
         {
-            var response = await _httpClient.GetAsync(API_URL);
+            using var response = await _httpClient.GetAsync(API_URL).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
 
-            var json = await response.Content.ReadAsStringAsync();
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             return JsonConvert.DeserializeObject<LiveDJsResponse>(json);
         }
-        catch
+        catch (Exception ex)
         {
+            Plugin.Log.Error("Failed to fetch live DJs: {Message}", ex.Message);
             return null;
         }
     }

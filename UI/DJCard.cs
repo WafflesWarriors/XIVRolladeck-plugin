@@ -42,8 +42,19 @@ public class DJCard
         ImGui.Spacing();
     }
 
-    
     private void OpenUrl(string url)
+    {
+        try
+        {
+            Dalamud.Utility.Util.OpenLink(url);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("Could not open Twitch URL: {Message}", ex.Message);
+        }
+    }
+
+    /*private void OpenUrl(string url)
     {
         try
         {
@@ -53,5 +64,5 @@ public class DJCard
         {
             Plugin.Log.Error("Could not open Twitch URL: {Message}", ex.Message);
         }
-    }
+    }*/
 }

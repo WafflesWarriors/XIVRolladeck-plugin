@@ -1,29 +1,27 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using XIVRolladeck.Api;
 using XIVRolladeck.Types;
-
-namespace XIVRolladeck.API;
+using System.Linq;
+using System.Threading.Tasks;
 
 public class LiveDJService : IDisposable
 {
     private readonly RolladeckClient _client = new();
     private readonly TimeSpan _manualCooldown = TimeSpan.FromSeconds(30);
 
+    private readonly List<LiveDJ> _currentDJs = new();
+    private DateTime _lastManualRefresh = DateTime.MinValue;
+
     public IReadOnlyList<LiveDJ> CurrentDJs => _currentDJs;
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
     public DateTime CacheExpiresAt { get; private set; } = DateTime.MinValue;
-    public bool IsRefreshing { get; private set; } = false;
+    public bool IsRefreshing { get; private set; }
     public string LastError { get; private set; } = "";
-
-    private List<LiveDJ> _currentDJs = new();
-    private DateTime _lastManualRefresh = DateTime.MinValue;
 
     public bool CanManualRefresh =>
         !IsRefreshing &&
-        (DateTime.Now - _lastManualRefresh) >= _manualCooldown;
+        (DateTime.UtcNow - _lastManualRefresh) >= _manualCooldown;
 
     public async Task RefreshAsync(bool isManual = false)
     {
@@ -31,25 +29,31 @@ public class LiveDJService : IDisposable
             return;
 
         if (isManual)
-            _lastManualRefresh = DateTime.Now;
+            _lastManualRefresh = DateTime.UtcNow;
 
         IsRefreshing = true;
         LastError = "";
 
-        try 
-        { 
-            var response = await _client.GetLiveDJsAsync();
-            
-            if (response == null) 
-            { 
+        try
+        {
+            var response = await _client.GetLiveDJsAsync().ConfigureAwait(false);
+
+            if (response == null)
+            {
                 LastError = "Failed to fetch live DJs.";
                 return;
-            } 
-            
-            _currentDJs = (response.LiveDjs ?? new List<LiveDJ>()).Where(dj => !string.IsNullOrWhiteSpace(dj.Address)).ToList();
-            LastUpdated = DateTime.Now;
+            }
 
-            if (DateTime.TryParse(response.CacheExpiresAt, out var expires)) CacheExpiresAt = expires.ToLocalTime();
+            _currentDJs.Clear();
+            _currentDJs.AddRange(
+                (response.LiveDjs ?? new List<LiveDJ>())
+                    .Where(dj => !string.IsNullOrWhiteSpace(dj.Address))
+            );
+
+            LastUpdated = DateTime.UtcNow;
+
+            if (DateTime.TryParse(response.CacheExpiresAt, out var expires))
+                CacheExpiresAt = expires.ToUniversalTime();
         }
         catch (Exception ex)
         {
@@ -60,10 +64,21 @@ public class LiveDJService : IDisposable
             IsRefreshing = false;
         }
     }
+    public IReadOnlyList<Venue> GetLiveVenues()
+    {
+        return _currentDJs
+            .Select(dj => new Venue(
+                dj.VenueName ?? "(Unnamed Venue)",
+                dj.Address ?? "",
+                dj
+            ))
+            .ToList();
+    }
+
 
     public TimeSpan TimeUntilCacheExpiry =>
-        CacheExpiresAt > DateTime.Now
-            ? CacheExpiresAt - DateTime.Now
+        CacheExpiresAt > DateTime.UtcNow
+            ? CacheExpiresAt - DateTime.UtcNow
             : TimeSpan.Zero;
 
     public void Dispose() => _client.Dispose();

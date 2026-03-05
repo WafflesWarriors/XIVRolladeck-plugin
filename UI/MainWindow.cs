@@ -3,7 +3,7 @@ using Dalamud.Interface.Windowing;
 using System;
 using System.Linq;
 using System.Numerics;
-using XIVRolladeck.API;
+using XIVRolladeck.Api;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
 
@@ -120,11 +120,12 @@ public class MainWindow : Window, IDisposable
 
         if (djs.Count == 0)
         {
-            DrawEmptyState();
+            DrawEmptyState("🌙 No DJs currently live");
             return;
         }
 
-        ImGui.Text($"🔴 LIVE NOW — {djs.Count} DJ{(djs.Count != 1 ? "s" : "")}");
+
+        ImGui.Text($"🔴 LIVE DJs — {djs.Count} DJ{(djs.Count != 1 ? "s" : "")}");
         ImGui.Spacing();
 
         ImGui.BeginChild("DJListRegion", new Vector2(0, -5), true);
@@ -147,77 +148,79 @@ public class MainWindow : Window, IDisposable
 
         if (djs.Count == 0)
         {
-            ImGui.Text("No venues currently live.");
+            DrawEmptyState("🏠 No venues currently open");
             return;
         }
 
-        // Build venue list (1 DJ per venue)
-        var venues = djs.Select(dj => new
-        {
-            VenueName = string.IsNullOrWhiteSpace(dj.VenueName) ? "(Unnamed Venue)" : dj.VenueName,
-            Address = dj.Address,
-            Dj = dj
-        }).ToList();
 
-        ImGui.Text($"🏠 LIVE VENUES — {venues.Count}");
+        var venues = _service.GetLiveVenues();
+
+
+        ImGui.Text($"🏠 LIVE VENUES — {venues.Count()}");
         ImGui.Spacing();
 
         ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
 
         foreach (var venue in venues)
         {
-            DrawVenueCard(venue.VenueName, venue.Address, venue.Dj);
-            ImGui.Separator();
+            DrawVenueCard(venue);
         }
 
         ImGui.EndChild();
     }
 
 
-    private void DrawVenueCard(string venueName, string address, LiveDJ dj)
+    private void DrawVenueCard(Venue venue)
     {
-        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venueName);
+        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
 
-        ImGui.TextDisabled($"Address: {address}");
+        ImGui.TextDisabled($"Address: {venue.RawAddress}");
 
-        ImGui.Text($"DJ: {dj.DjName}");
-        ImGui.SameLine();
-        if (ImGui.Button($"Twitch##{dj.DjName}"))
-            Dalamud.Utility.Util.OpenLink(dj.TwitchUrl);
+        if (venue.Dj != null)
+        {
+            if (!string.IsNullOrEmpty(venue.Dj.DataCenter) &&
+                !string.IsNullOrEmpty(venue.Dj.World))
+            {
+                ImGui.TextDisabled($"DC: {venue.Dj.DataCenter} | {venue.Dj.World}");
+            }
 
-        // Future actions:
-        // ImGui.SameLine();
-        // if (ImGui.Button($"Teleport##{venueName}")) { ... }
+            ImGui.Text($"DJ: {venue.Dj.DjName}");
+            ImGui.SameLine();
+            if (ImGui.Button($"Twitch##{venue.Dj.DjName}"))
+                Dalamud.Utility.Util.OpenLink(venue.Dj.TwitchUrl);
+            
+            
+            // Future actions:
+            // ImGui.SameLine();
+            // if (ImGui.Button($"Teleport##{venueName}")) { ... }
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator(); 
+        ImGui.Spacing();
     }
 
 
+        
+    
 
-    private void DrawEmptyState()
+
+
+    private void DrawEmptyState(string message)
     {
         var windowWidth = ImGui.GetWindowWidth();
 
-        string text = "🌙 No DJs currently live";
-        var size = ImGui.CalcTextSize(text);
+        var size = ImGui.CalcTextSize(message);
         ImGui.SetCursorPosX((windowWidth - size.X) * 0.5f);
         ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 50);
-        ImGui.TextDisabled(text);
+        ImGui.TextDisabled(message);
 
         ImGui.Spacing();
 
-        string sub = "The night is young. Check back soon.";
+        const string sub = "The night is young. Check back soon.";
         var subSize = ImGui.CalcTextSize(sub);
         ImGui.SetCursorPosX((windowWidth - subSize.X) * 0.5f);
         ImGui.TextDisabled(sub);
-
-        if (_service.CacheExpiresAt > DateTime.Now)
-        {
-            var until = _service.TimeUntilCacheExpiry;
-            string next = $"Next auto-refresh: {until.Minutes}m {until.Seconds}s";
-
-            var nextSize = ImGui.CalcTextSize(next);
-            ImGui.SetCursorPosX((windowWidth - nextSize.X) * 0.5f);
-            ImGui.Spacing();
-            ImGui.TextDisabled(next);
-        }
     }
+
 }
