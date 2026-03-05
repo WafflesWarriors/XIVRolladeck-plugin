@@ -6,5 +6,6 @@ namespace XIVRolladeck.Systems
 {
     internal class FavoritesManager
     {
+        // TODO
     }
 }
