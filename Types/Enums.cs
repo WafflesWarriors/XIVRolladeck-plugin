@@ -58,7 +58,7 @@ public enum World
     Kraken,
     Maduin,
     Marilith,
-    Rafflesia
+    Rafflesia,
     Seraph,
 
     // Chaos
@@ -128,4 +128,26 @@ public enum World
     Sophia,
     Zurvan
 }
+
+public enum HousingZone : uint 
+{ 
+    Mist = 339,
+    LavenderBeds = 340,
+    Goblet = 341,
+    Shirogane = 641,
+    Empyreum = 979
+}
+
+public enum Subdivision : byte
+{
+    Main = 0,
+    Sub = 1
+}
+
+public enum ResidenceType
+{
+    House,
+    Apartment
+}
+
 
