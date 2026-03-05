@@ -1,8 +1,10 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 using System;
+using System.Linq;
 using System.Numerics;
 using XIVRolladeck.API;
+using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
 
 namespace XIVRolladeck.UI;
@@ -22,7 +24,7 @@ public class MainWindow : Window, IDisposable
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
 
-        _ = _service.RefreshAsync(); // initial load
+        _ = _service.RefreshAsync();
     }
 
     public void Dispose()
@@ -84,6 +86,30 @@ public class MainWindow : Window, IDisposable
 
     private void DrawContent()
     {
+        ImGui.BeginChild("TabContainer", new Vector2(0, 0), false);
+
+        if (ImGui.BeginTabBar("RolladeckTabs"))
+        {
+            if (ImGui.BeginTabItem("Live DJs"))
+            {
+                DrawLiveDjsTab();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Live Venues"))
+            {
+                DrawLiveVenuesTab();
+                ImGui.EndTabItem();
+            }
+
+            ImGui.EndTabBar();
+        }
+
+        ImGui.EndChild();
+    }
+
+    private void DrawLiveDjsTab()
+    {
         var djs = _service.CurrentDJs;
 
         if (_service.IsRefreshing && djs.Count == 0)
@@ -101,15 +127,70 @@ public class MainWindow : Window, IDisposable
         ImGui.Text($"🔴 LIVE NOW — {djs.Count} DJ{(djs.Count != 1 ? "s" : "")}");
         ImGui.Spacing();
 
-        ImGui.BeginChild("DJListRegion", new Vector2(0, -10), false, ImGuiWindowFlags.AlwaysVerticalScrollbar);
-        foreach (var dj in djs) 
-        { 
+        ImGui.BeginChild("DJListRegion", new Vector2(0, -5), true);
+
+        foreach (var dj in djs)
             _card.Draw(dj);
+
+        ImGui.EndChild();
+    }
+
+    private void DrawLiveVenuesTab()
+    {
+        var djs = _service.CurrentDJs;
+
+        if (_service.IsRefreshing && djs.Count == 0)
+        {
+            ImGui.Text("Loading venues...");
+            return;
+        }
+
+        if (djs.Count == 0)
+        {
+            ImGui.Text("No venues currently live.");
+            return;
+        }
+
+        // Build venue list (1 DJ per venue)
+        var venues = djs.Select(dj => new
+        {
+            VenueName = string.IsNullOrWhiteSpace(dj.VenueName) ? "(Unnamed Venue)" : dj.VenueName,
+            Address = dj.Address,
+            Dj = dj
+        }).ToList();
+
+        ImGui.Text($"🏠 LIVE VENUES — {venues.Count}");
+        ImGui.Spacing();
+
+        ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
+
+        foreach (var venue in venues)
+        {
+            DrawVenueCard(venue.VenueName, venue.Address, venue.Dj);
+            ImGui.Separator();
         }
 
         ImGui.EndChild();
-
     }
+
+
+    private void DrawVenueCard(string venueName, string address, LiveDJ dj)
+    {
+        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venueName);
+
+        ImGui.TextDisabled($"Address: {address}");
+
+        ImGui.Text($"DJ: {dj.DjName}");
+        ImGui.SameLine();
+        if (ImGui.Button($"Twitch##{dj.DjName}"))
+            Dalamud.Utility.Util.OpenLink(dj.TwitchUrl);
+
+        // Future actions:
+        // ImGui.SameLine();
+        // if (ImGui.Button($"Teleport##{venueName}")) { ... }
+    }
+
+
 
     private void DrawEmptyState()
     {
