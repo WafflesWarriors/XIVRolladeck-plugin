@@ -20,7 +20,7 @@ public abstract class BaseCard
         ImGui.Spacing();
     }
 
-    protected void DrawActionBar(params (FontAwesomeIcon Icon, string Label, Action Callback)[] actions)
+    protected void DrawActionBar(string idPrefix, params (FontAwesomeIcon Icon, string Label, Action Callback)[] actions)
     {
         if (actions.Length == 0)
             return;
@@ -30,14 +30,27 @@ public abstract class BaseCard
         int index = 0;
         foreach (var (icon, label, callback) in actions)
         {
-            string buttonText = $"{icon.ToIconString()} {label}##{index}";
-            if (ImGui.Button(buttonText))
+            string id = $"{idPrefix}_{index}";
+
+            // Icon (decorative, not clickable)
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.TextUnformatted(icon.ToIconString());
+            ImGui.PopFont();
+
+            // Put text button right next to icon, no extra spacing
+            ImGui.SameLine(0, 2f);
+
+            // Real clickable button with normal font, full background + hover
+            if (ImGui.Button($"{label}##{id}"))
                 callback();
 
             ImGui.SameLine();
-            index++;    
+            index++;
         }
 
         ImGui.NewLine();
     }
+
+
+
 }

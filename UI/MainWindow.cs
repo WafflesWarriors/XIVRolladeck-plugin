@@ -32,15 +32,12 @@ public class MainWindow : Window, IDisposable
 
     public override void Draw()
     {
-        ImGui.PushFont(UiBuilder.IconFont);
-
         DrawHeader();
         ImGui.Separator();
         DrawStatus();
         ImGui.Spacing();
         DrawContent();
 
-        ImGui.PopFont();
     }
 
     private void DrawHeader()

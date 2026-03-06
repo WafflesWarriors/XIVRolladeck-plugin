@@ -22,17 +22,11 @@ public class VenueCard : BaseCard
         if (venue.DjName != null)
         {
             ImGui.Text($"DJ: {venue.DjName}");
-            ImGui.SameLine();
-
-            if (!string.IsNullOrEmpty(venue.TwitchUrl))
-            {
-                if (ImGui.Button($"Twitch##{venue.DjName}"))
-                    Dalamud.Utility.Util.OpenLink(venue.TwitchUrl);
-            }
-
+            
         }
 
         DrawActionBar(
+            $"venue_{venue.Name}",
             (FontAwesomeIcon.Copy, "Copy Address", () => ImGui.SetClipboardText(venue.RawAddress)), // TODO Convert to Lifestream Command later
             (FontAwesomeIcon.ExternalLinkAlt, "Open Twitch", () => Dalamud.Utility.Util.OpenLink(venue.Dj.TwitchUrl)),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved venue {venue.Name}")) // TODO Convert to Lifestream Addressbook entry later

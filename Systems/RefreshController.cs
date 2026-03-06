@@ -26,6 +26,7 @@ public class RefreshController : IDisposable
         _service = service;
 
         _framework.Update += OnFrameworkUpdate;
+        PerformRefresh();
     }
 
     private void OnFrameworkUpdate(IFramework framework)
@@ -41,9 +42,11 @@ public class RefreshController : IDisposable
         PerformRefresh();
     }
 
-    private void PerformRefresh()
+    private async void PerformRefresh()
     {
         _nextRefresh = DateTime.UtcNow + _interval;
+
+        await _service.RefreshAsync();
 
         CurrentDJs = _service.GetLiveDJs();
         CurrentVenues = _service.GetLiveVenues();

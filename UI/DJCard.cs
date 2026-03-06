@@ -15,13 +15,6 @@ public class DJCard : BaseCard
 
         ImGui.TextUnformatted(dj.DjName);
 
-        float buttonWidth = 80f;
-        float regionWidth = ImGui.GetContentRegionAvail().X;
-
-        ImGui.SameLine(ImGui.GetCursorPosX() + regionWidth - buttonWidth);
-        if (ImGui.Button($"Twitch##{dj.DjName}", new Vector2(buttonWidth, 0)))
-            Dalamud.Utility.Util.OpenLink(dj.TwitchUrl);
-
         if (!string.IsNullOrEmpty(dj.DataCenter) && !string.IsNullOrEmpty(dj.World))
             ImGui.TextDisabled($"DC: {dj.DataCenter} | {dj.World}");
 
@@ -32,6 +25,7 @@ public class DJCard : BaseCard
             ImGui.TextDisabled($"Address: {dj.Address}");
 
         DrawActionBar(
+            $"dj_{dj.DjName}",
             (FontAwesomeIcon.Copy, "Copy Address", () => ImGui.SetClipboardText(dj.Address ?? "")), // TODO Convert to Lifestream Command later
             (FontAwesomeIcon.ExternalLinkAlt,"Open Twitch", () => Dalamud.Utility.Util.OpenLink(dj.TwitchUrl)),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved DJ {dj.DjName}")) // TODO Convert to Lifestream Addressbook entry later
