@@ -1,9 +1,9 @@
 ﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using System;
 using System.Linq;
 using System.Numerics;
-using XIVRolladeck.Api;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
 
@@ -11,37 +11,36 @@ namespace XIVRolladeck.UI;
 
 public class MainWindow : Window, IDisposable
 {
-    private readonly LiveDJService _service;
-    private readonly DJCard _card;
-    private readonly VenueCard _venueCard;
+    private readonly RefreshController _refresh;
+    private readonly DJCard _djCard = new();
+    private readonly VenueCard _venueCard = new();
 
-
-    public MainWindow()
+    public MainWindow(RefreshController refresh)
         : base("XIV Rolladeck##MainWindow",
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
-        _service = new LiveDJService();
-        _card = new DJCard();
-        _venueCard = new VenueCard();
+        _refresh = refresh;
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
-
-        _ = _service.RefreshAsync();
     }
 
     public void Dispose()
     {
-        _service.Dispose();
+        // nothing to dispose here
     }
 
     public override void Draw()
     {
+        ImGui.PushFont(UiBuilder.IconFont);
+
         DrawHeader();
         ImGui.Separator();
         DrawStatus();
         ImGui.Spacing();
         DrawContent();
+
+        ImGui.PopFont();
     }
 
     private void DrawHeader()
@@ -49,41 +48,20 @@ public class MainWindow : Window, IDisposable
         ImGui.Text("🎧 XIV Rolladeck");
         ImGui.SameLine();
 
-        var canRefresh = _service.CanManualRefresh;
-
-        if (!canRefresh)
-            ImGui.BeginDisabled();
-
-        if (ImGui.Button(_service.IsRefreshing ? "Loading..." : "↻ Refresh"))
-            _ = _service.RefreshAsync(isManual: true);
-
-        if (!canRefresh)
-            ImGui.EndDisabled();
+        if (ImGui.Button("↻ Refresh"))
+            _refresh.ForceRefresh();
     }
 
     private void DrawStatus()
     {
-        if (!string.IsNullOrEmpty(_service.LastError))
+        if (_refresh.LastUpdated > DateTime.MinValue)
         {
-            ImGui.TextColored(new Vector4(1, 0.4f, 0.4f, 1), _service.LastError);
-            return;
-        }
-
-        if (_service.LastUpdated > DateTime.MinValue)
-        {
-            var ago = DateTime.Now - _service.LastUpdated;
+            var ago = DateTime.Now - _refresh.LastUpdated;
             string text = ago.TotalMinutes < 1
                 ? "Updated just now"
                 : $"Updated {(int)ago.TotalMinutes}m ago";
 
             ImGui.TextDisabled(text);
-
-            if (_service.CacheExpiresAt > DateTime.Now)
-            {
-                var until = _service.TimeUntilCacheExpiry;
-                ImGui.SameLine();
-                ImGui.TextDisabled($"• Next auto-refresh in {until.Minutes}m {until.Seconds}s");
-            }
         }
     }
 
@@ -113,13 +91,7 @@ public class MainWindow : Window, IDisposable
 
     private void DrawLiveDjsTab()
     {
-        var djs = _service.CurrentDJs;
-
-        if (_service.IsRefreshing && djs.Count == 0)
-        {
-            ImGui.Text("Loading DJs...");
-            return;
-        }
+        var djs = _refresh.CurrentDJs;
 
         if (djs.Count == 0)
         {
@@ -127,51 +99,37 @@ public class MainWindow : Window, IDisposable
             return;
         }
 
-
-        ImGui.Text($"🔴 LIVE DJs — {djs.Count} DJ{(djs.Count != 1 ? "s" : "")}");
+        ImGui.Text($"🔴 LIVE DJs — {djs.Count}");
         ImGui.Spacing();
 
         ImGui.BeginChild("DJListRegion", new Vector2(0, -5), true);
 
         foreach (var dj in djs)
-            _card.Draw(dj);
+            _djCard.Draw(dj);
 
         ImGui.EndChild();
     }
 
     private void DrawLiveVenuesTab()
     {
-        var djs = _service.CurrentDJs;
+        var venues = _refresh.CurrentVenues;
 
-        if (_service.IsRefreshing && djs.Count == 0)
-        {
-            ImGui.Text("Loading venues...");
-            return;
-        }
-
-        if (djs.Count == 0)
+        if (venues.Count == 0)
         {
             DrawEmptyState("🏠 No venues currently open");
             return;
         }
 
-
-        var venues = _service.GetLiveVenues();
-
-
-        ImGui.Text($"🏠 LIVE VENUES — {venues.Count()}");
+        ImGui.Text($"🏠 LIVE VENUES — {venues.Count}");
         ImGui.Spacing();
 
         ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
 
         foreach (var venue in venues)
-        {
             _venueCard.Draw(venue);
-        }
 
         ImGui.EndChild();
     }
-
 
     private void DrawEmptyState(string message)
     {
@@ -189,5 +147,4 @@ public class MainWindow : Window, IDisposable
         ImGui.SetCursorPosX((windowWidth - subSize.X) * 0.5f);
         ImGui.TextDisabled(sub);
     }
-
 }

@@ -14,6 +14,8 @@ public class LiveDJService : IDisposable
     private DateTime _lastManualRefresh = DateTime.MinValue;
 
     public IReadOnlyList<LiveDJ> CurrentDJs => _currentDJs;
+    public IReadOnlyList<LiveDJ> GetLiveDJs() => CurrentDJs;
+    
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
     public DateTime CacheExpiresAt { get; private set; } = DateTime.MinValue;
     public bool IsRefreshing { get; private set; }
