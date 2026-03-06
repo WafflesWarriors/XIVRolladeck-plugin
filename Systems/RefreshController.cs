@@ -1,10 +1,60 @@
-﻿using System;
+﻿using Dalamud.Plugin.Services;
+using System;
 using System.Collections.Generic;
-using System.Text;
+using XIVRolladeck.Types;
 
-namespace XIVRolladeck.Systems
+namespace XIVRolladeck.Systems;
+
+public class RefreshController : IDisposable
 {
-    internal class RefreshController
+    private readonly IFramework _framework;
+    private readonly LiveDJService _service;
+
+    private readonly TimeSpan _interval = TimeSpan.FromSeconds(30);
+    private DateTime _nextRefresh = DateTime.MinValue;
+
+    public IReadOnlyList<LiveDJ> CurrentDJs { get; private set; } = Array.Empty<LiveDJ>();
+    public IReadOnlyList<Venue> CurrentVenues { get; private set; } = Array.Empty<Venue>();
+
+    public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
+
+    public event Action? OnDataUpdated;
+
+    public RefreshController(IFramework framework, LiveDJService service)
     {
+        _framework = framework;
+        _service = service;
+
+        _framework.Update += OnFrameworkUpdate;
+    }
+
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        if (DateTime.UtcNow < _nextRefresh)
+            return;
+
+        PerformRefresh();
+    }
+
+    public void ForceRefresh()
+    {
+        PerformRefresh();
+    }
+
+    private void PerformRefresh()
+    {
+        _nextRefresh = DateTime.UtcNow + _interval;
+
+        CurrentDJs = _service.GetLiveDJs();
+        CurrentVenues = _service.GetLiveVenues();
+
+        LastUpdated = DateTime.Now;
+
+        OnDataUpdated?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        _framework.Update -= OnFrameworkUpdate;
     }
 }
