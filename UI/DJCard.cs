@@ -27,7 +27,7 @@ public class DJCard : BaseCard
             ImGui.TextDisabled($"Address: {dj.Address}");
 
         DrawActionBar(
-            $"dj_{dj.DjName}",
+            $"dj_{dj.DjName}_{dj.Address}",
             (FontAwesomeIcon.Copy, "Copy Address", () => ImGui.SetClipboardText(dj.Address ?? "")), // TODO Convert to Lifestream Command later
             (FontAwesomeIcon.ExternalLinkAlt,"Open Twitch", () => Dalamud.Utility.Util.OpenLink(dj.TwitchUrl)),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved DJ {dj.DjName}")) // TODO Convert to Lifestream Addressbook entry later

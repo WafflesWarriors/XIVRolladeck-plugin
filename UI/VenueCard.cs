@@ -26,9 +26,11 @@ public class VenueCard : BaseCard
             ImGui.Text($"DJ: {venue.DjName}");
             
         }
+        Plugin.Log.Info($"Venue {venue.Name}: Twitch='{venue.TwitchUrl}'");
+
 
         DrawActionBar(
-            $"venue_{venue.Name}",
+            $"venue_{venue.DjName}_{venue.RawAddress}",
             (FontAwesomeIcon.Copy, "Copy Address", () => ImGui.SetClipboardText(venue.RawAddress)), // TODO Convert to Lifestream Command later
             (FontAwesomeIcon.ExternalLinkAlt, "Open Twitch", () => Dalamud.Utility.Util.OpenLink(venue.Dj.TwitchUrl)),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved venue {venue.Name}")) // TODO Convert to Lifestream Addressbook entry later
