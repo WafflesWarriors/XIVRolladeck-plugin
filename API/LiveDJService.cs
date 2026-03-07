@@ -36,6 +36,7 @@ public class LiveDJService : IDisposable
         IsRefreshing = true;
         LastError = "";
 
+
         try
         {
             var response = await _client.GetLiveDJsAsync().ConfigureAwait(false);
@@ -51,6 +52,15 @@ public class LiveDJService : IDisposable
                 (response.LiveDjs ?? new List<LiveDJ>())
                     .Where(dj => !string.IsNullOrWhiteSpace(dj.Address))
             );
+            
+            foreach (var dj in response.LiveDjs)
+            {
+                if (string.IsNullOrWhiteSpace(dj.DataCenter) && !string.IsNullOrWhiteSpace(dj.World))
+                {
+                    if (WorldToDcMap.Map.TryGetValue(dj.World, out var dc))
+                        dj.DataCenter = dc;
+                }
+            }
 
             LastUpdated = DateTime.UtcNow;
 

@@ -13,7 +13,9 @@ public class DJCard : BaseCard
     {
         BeginCard();
 
+        ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
+        ImGui.SetWindowFontScale(1.0f);
 
         if (!string.IsNullOrEmpty(dj.DataCenter) && !string.IsNullOrEmpty(dj.World))
             ImGui.TextDisabled($"DC: {dj.DataCenter} | {dj.World}");

@@ -11,9 +11,11 @@ public class VenueCard : BaseCard
     {
         BeginCard();
 
+        ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
+        ImGui.SetWindowFontScale(1.0f);
         
-        if (!string.IsNullOrEmpty(venue.DataCenter) &&
+        if (!string.IsNullOrEmpty(venue.DataCenter) ||
             !string.IsNullOrEmpty(venue.World))
         {
             ImGui.TextDisabled($"DC: {venue.DataCenter} | {venue.World}");
@@ -31,7 +33,7 @@ public class VenueCard : BaseCard
             (FontAwesomeIcon.ExternalLinkAlt, "Open Twitch", () => Dalamud.Utility.Util.OpenLink(venue.Dj.TwitchUrl)),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved venue {venue.Name}")) // TODO Convert to Lifestream Addressbook entry later
         );
-
+        
         EndCard();
     }
 }
