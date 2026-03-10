@@ -26,7 +26,7 @@ public class VenueCard : BaseCard
             ImGui.Text($"DJ: {venue.DjName}");
             
         }
-        Plugin.Log.Info($"Venue {venue.Name}: Twitch='{venue.TwitchUrl}'");
+        //Plugin.Log.Info($"Venue {venue.Name}: Twitch='{venue.TwitchUrl}'");
 
 
         DrawActionBar(
