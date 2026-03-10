@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 public class LiveDJService : IDisposable
 {
     private readonly RolladeckClient _client = new();
-    private readonly TimeSpan _manualCooldown = TimeSpan.FromSeconds(30);
+    private readonly TimeSpan _manualCooldown = TimeSpan.FromSeconds(180);
 
     private readonly List<LiveDJ> _currentDJs = new();
     private DateTime _lastManualRefresh = DateTime.MinValue;
@@ -63,6 +63,7 @@ public class LiveDJService : IDisposable
             }
 
             LastUpdated = DateTime.UtcNow;
+
 
             if (DateTime.TryParse(response.CacheExpiresAt, out var expires))
                 CacheExpiresAt = expires.ToUniversalTime();
