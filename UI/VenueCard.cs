@@ -7,6 +7,12 @@ namespace XIVRolladeck.UI;
 
 public class VenueCard : BaseCard
 {
+    private readonly Configuration _config;
+
+    public VenueCard(Configuration config)
+    {
+        _config = config;
+    }
     public void Draw(Venue venue)
     {
         BeginCard();
@@ -24,7 +30,9 @@ public class VenueCard : BaseCard
         if (venue.DjName != null)
         {
             ImGui.Text($"DJ: {venue.DjName}");
-            
+            if (_config.ShowViewerCount && venue.Dj.ViewerCount > 0)
+                ImGui.TextDisabled($"{venue.Dj.ViewerCount} viewers");
+
         }
         //Plugin.Log.Info($"Venue {venue.Name}: Twitch='{venue.TwitchUrl}'");
 

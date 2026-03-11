@@ -9,6 +9,12 @@ namespace XIVRolladeck.UI;
 
 public class DJCard : BaseCard
 {
+    private readonly Configuration _config;
+
+    public DJCard(Configuration config)
+    {
+        _config = config;
+    }
     public void Draw(LiveDJ dj)
     {
         BeginCard();
@@ -16,6 +22,8 @@ public class DJCard : BaseCard
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
         ImGui.SetWindowFontScale(1.0f);
+        if (_config.ShowViewerCount && dj.ViewerCount > 0)
+            ImGui.TextDisabled($"{dj.ViewerCount} viewers");
 
         if (!string.IsNullOrEmpty(dj.DataCenter) && !string.IsNullOrEmpty(dj.World))
             ImGui.TextDisabled($"DC: {dj.DataCenter} | {dj.World}");

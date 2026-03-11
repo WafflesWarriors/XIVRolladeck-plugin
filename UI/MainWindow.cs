@@ -12,14 +12,20 @@ namespace XIVRolladeck.UI;
 public class MainWindow : Window, IDisposable
 {
     private readonly RefreshController _refresh;
-    private readonly DJCard _djCard = new();
-    private readonly VenueCard _venueCard = new();
+    private readonly DJCard _djCard;
+    private readonly VenueCard _venueCard;
+    private readonly Plugin _plugin;
 
-    public MainWindow(RefreshController refresh)
+
+    public MainWindow(RefreshController refresh, Configuration config, Plugin plugin)
         : base("XIV Rolladeck##MainWindow",
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         _refresh = refresh;
+        _plugin = plugin;
+
+        _djCard = new DJCard(config);
+        _venueCard = new VenueCard(config);
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -27,7 +33,6 @@ public class MainWindow : Window, IDisposable
 
     public void Dispose()
     {
-        // nothing to dispose here
     }
 
     public override void Draw()
@@ -37,16 +42,21 @@ public class MainWindow : Window, IDisposable
         DrawStatus();
         ImGui.Spacing();
         DrawContent();
-
     }
 
     private void DrawHeader()
     {
-        ImGui.Text("🎧 XIV Rolladeck");
+        ImGui.Text("XIV Rolladeck");
         ImGui.SameLine();
 
-        if (ImGui.Button("↻ Refresh"))
+        if (ImGui.Button("Refresh"))
             _refresh.ForceRefresh();
+
+        float rightSide = ImGui.GetWindowWidth() - 80; // adjust width if needed
+        ImGui.SameLine(rightSide);
+
+        if (ImGui.Button("Config"))
+            _plugin.OpenConfigUi();
     }
 
     private void DrawStatus()
