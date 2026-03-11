@@ -89,4 +89,39 @@ public abstract class BaseCard
         return true;
     }
 
+    public bool CheckEntryData(LiveDJ dj)
+    {
+        if (dj.DjName == null)
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{dj.DjName}': DJ name missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(dj.World))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{dj.DjName}': World missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(dj.District))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{dj.DjName}': District missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(dj.Ward))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{dj.DjName}': Ward missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(dj.Plot))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{dj.DjName}': Plot missing");
+            return false;
+        }
+
+        return true;
+    }
+
 }

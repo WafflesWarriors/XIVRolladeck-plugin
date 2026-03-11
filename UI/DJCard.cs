@@ -1,5 +1,7 @@
 ﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Bindings.ImPlot;
 using Dalamud.Interface;
+using FFXIVClientStructs.FFXIV.Common.Lua;
 using System;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
@@ -74,6 +76,18 @@ public class DJCard : BaseCard
                 (FontAwesomeIcon.Star, trackedLabel, new Action(() =>
                 {
                     _favorites.ToggleDj(dj);
+                })),
+
+                (FontAwesomeIcon.AddressBook, "Save", new Action(() =>
+                {
+                    if (CheckEntryData(dj))
+                    {
+                        if (!Plugin.Lifestream.TryAddAddressBookEntry(dj.World, dj.District, dj.Ward, dj.Plot, false, false, dj.DjName))
+                        {
+                            Plugin.Log.Warning($"Failed to add Lifestream address book entry for '{dj.DjName}'");
+                            return;
+                        }
+                    }
                 }))
             );
         }
