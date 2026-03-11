@@ -9,6 +9,7 @@ public class RefreshController : IDisposable
 {
     private readonly IFramework _framework;
     private readonly LiveDJService _service;
+    private readonly NotificationManager _notifications;
 
     private readonly TimeSpan _interval = TimeSpan.FromSeconds(30);
     private DateTime _nextRefresh = DateTime.MinValue;
@@ -20,10 +21,11 @@ public class RefreshController : IDisposable
 
     public event Action? OnDataUpdated;
 
-    public RefreshController(IFramework framework, LiveDJService service)
+    public RefreshController(IFramework framework, LiveDJService service, NotificationManager notifications)
     {
         _framework = framework;
         _service = service;
+        _notifications = notifications;
 
         _framework.Update += OnFrameworkUpdate;
         PerformRefresh();
@@ -51,8 +53,9 @@ public class RefreshController : IDisposable
         CurrentDJs = _service.GetLiveDJs();
         CurrentVenues = _service.GetLiveVenues();
 
-        LastUpdated = DateTime.Now;
+        _notifications.ProcessLiveState(CurrentDJs, CurrentVenues);
 
+        LastUpdated = DateTime.Now;
         OnDataUpdated?.Invoke();
     }
 

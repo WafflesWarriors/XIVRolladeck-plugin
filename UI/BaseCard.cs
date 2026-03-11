@@ -1,7 +1,8 @@
-﻿using Dalamud.Interface;
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using System;
 using System.Numerics;
+using XIVRolladeck.Types;
 
 namespace XIVRolladeck.UI;
 
@@ -53,6 +54,39 @@ public abstract class BaseCard
         ImGui.NewLine();
     }
 
+    public bool CheckEntryData(Venue venue)
+    {
+        if (venue.Dj == null)
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{venue.Name}': DJ data missing");
+            return false;
+        }
 
+        if (string.IsNullOrWhiteSpace(venue.World))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{venue.Name}': World missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(venue.Dj.District))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{venue.Name}': District missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(venue.Dj.Ward))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{venue.Name}': Ward missing");
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(venue.Dj.Plot))
+        {
+            Plugin.Log.Warning($"Cannot save Lifestream entry for '{venue.Name}': Plot missing");
+            return false;
+        }
+
+        return true;
+    }
 
 }

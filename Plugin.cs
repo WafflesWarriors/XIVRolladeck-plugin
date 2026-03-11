@@ -1,9 +1,9 @@
-﻿using Dalamud.Bindings.ImGui;
-using Dalamud.Game.Command;
+﻿using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.UI;
 
@@ -15,6 +15,9 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static ICommandManager CommandManager { get; private set; } = null!;
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static IFramework Framework { get; private set; } = null!;
+    [PluginService] public static INotificationManager Notifications { get; private set; } = null!;
+
+    public static IPCLifestream Lifestream { get; private set; } = null!;
 
     private const string CommandName = "/rolladeck";
 
@@ -22,6 +25,8 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Configuration _config;
 
     private readonly LiveDJService _service;
+    private readonly FavoritesManager _favorites;
+    private readonly Systems.NotificationManager _notifications;
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
 
@@ -29,21 +34,21 @@ public sealed class Plugin : IDalamudPlugin
     {
         _config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
 
-        // Core services
-        _service = new LiveDJService();
-        _refresh = new RefreshController(Framework, _service);
+        Lifestream = new IPCLifestream(PluginInterface, Log);
 
-        // Main window
-        _mainWindow = new MainWindow(_refresh);
+        _service = new LiveDJService();
+        _favorites = new FavoritesManager(_config);
+        _notifications = new Systems.NotificationManager(Notifications, _favorites);
+        _refresh = new RefreshController(Framework, _service, _notifications);
+
+        _mainWindow = new MainWindow(_refresh, _favorites);
         _windowSystem.AddWindow(_mainWindow);
 
-        // Command
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
             HelpMessage = "Open the XIV Rolladeck live DJ list"
         });
 
-        // UI events
         PluginInterface.UiBuilder.Draw += DrawUI;
         PluginInterface.UiBuilder.OpenMainUi += OpenMainUI;
 
