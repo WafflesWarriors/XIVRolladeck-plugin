@@ -76,7 +76,7 @@ public class VenueCard : BaseCard
                     _favorites.ToggleVenue(venue);
                     Plugin.Log.Info($"{trackedLabel} clicked for {venue.Name}");
                 })),
-                
+
                 (FontAwesomeIcon.AddressBook, "Save", new Action(() =>
                 {
                     if (CheckEntryData(venue))
@@ -86,6 +86,13 @@ public class VenueCard : BaseCard
                             Plugin.Log.Warning($"Failed to add Lifestream address book entry for '{venue.Name}'");
                             return;
                         }
+                
+                        Plugin.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+                        {
+                            Title = "XIV Rolladeck",
+                            Content = $"Created address book entry for {venue.Name}",
+                            Type = Dalamud.Interface.ImGuiNotification.NotificationType.Success
+                        });
                     }
                 }))
             );

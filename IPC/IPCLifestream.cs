@@ -56,7 +56,7 @@ public sealed class IPCLifestream
 
     public bool TryExecuteCommand(string? lifestreamArguments)
     {
-        if (string.IsNullOrWhiteSpace(lifestreamArguments) || !IsAvailable() || !IsBusy()) return false;
+        if (string.IsNullOrWhiteSpace(lifestreamArguments) || !IsAvailable() || IsBusy()) return false;
 
         try
         {
@@ -75,7 +75,7 @@ public sealed class IPCLifestream
     public bool TryBuildAddressBookEntry(string world, string city, string ward, string plotOrApartment, bool isApartment, bool isSubdivision, string? venueName, out (string Name, int World, int City, int Ward, int PropertyType, int Plot, int Apartment, bool ApartmentSubdivision, bool AliasEnabled, string Alias)? entry)
     {
         entry = null;
-        if (!IsAvailable() || !IsBusy()) return false;
+        if (!IsAvailable() || IsBusy()) return false;
 
         try
         {

@@ -82,11 +82,18 @@ public class DJCard : BaseCard
                 {
                     if (CheckEntryData(dj))
                     {
-                        if (!Plugin.Lifestream.TryAddAddressBookEntry(dj.World, dj.District, dj.Ward, dj.Plot, false, false, dj.DjName))
+                        if (!Plugin.Lifestream.TryAddAddressBookEntry(dj.World, dj.District, dj.Ward, dj.Plot, false, false, dj.VenueName))
                         {
-                            Plugin.Log.Warning($"Failed to add Lifestream address book entry for '{dj.DjName}'");
+                            Plugin.Log.Warning($"Failed to add Lifestream address book entry for '{dj.VenueName}'");
                             return;
                         }
+                
+                        Plugin.Notifications.AddNotification(new Dalamud.Interface.ImGuiNotification.Notification
+                        {
+                            Title = "XIV Rolladeck",
+                            Content = $"Created address book entry for {dj.VenueName}",
+                            Type = Dalamud.Interface.ImGuiNotification.NotificationType.Success
+                        });
                     }
                 }))
             );
