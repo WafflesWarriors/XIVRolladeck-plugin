@@ -52,13 +52,18 @@ public class LiveDJService : IDisposable
                 (response.LiveDjs ?? new List<LiveDJ>())
                     .Where(dj => !string.IsNullOrWhiteSpace(dj.Address))
             );
-            
-            foreach (var dj in response.LiveDjs)
+
+            foreach (var dj in response.LiveDjs ?? new List<LiveDJ>())
             {
                 if (string.IsNullOrWhiteSpace(dj.DataCenter) && !string.IsNullOrWhiteSpace(dj.World))
                 {
                     if (WorldToDcMap.Map.TryGetValue(dj.World, out var dc))
                         dj.DataCenter = dc;
+                }
+
+                if (!string.IsNullOrWhiteSpace(dj.DataCenter) && RegionLookup.DataCenterToRegion.TryGetValue(dj.DataCenter, out var region))
+                {
+                    dj.Region = region;
                 }
             }
 
