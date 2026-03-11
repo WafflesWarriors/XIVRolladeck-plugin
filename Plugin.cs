@@ -19,23 +19,30 @@ public sealed class Plugin : IDalamudPlugin
     private const string CommandName = "/rolladeck";
 
     private readonly WindowSystem _windowSystem = new("XIVRolladeck");
-    private readonly Configuration _config;
+    public Configuration Config { get; private set; }
 
     private readonly LiveDJService _service;
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
+    private ConfigWindow? _configWindow;
 
     public Plugin()
     {
-        _config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        // Load config
+        Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        SaveConfig();
 
         // Core services
         _service = new LiveDJService();
-        _refresh = new RefreshController(Framework, _service);
+        _refresh = new RefreshController(Framework, _service, Config);
 
         // Main window
-        _mainWindow = new MainWindow(_refresh);
+        _mainWindow = new MainWindow(_refresh, Config, this);
         _windowSystem.AddWindow(_mainWindow);
+
+        // Config window
+        _configWindow = new ConfigWindow(this, Config);
+        _windowSystem.AddWindow(_configWindow);
 
         // Command
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
@@ -46,8 +53,9 @@ public sealed class Plugin : IDalamudPlugin
         // UI events
         PluginInterface.UiBuilder.Draw += DrawUI;
         PluginInterface.UiBuilder.OpenMainUi += OpenMainUI;
+        PluginInterface.UiBuilder.OpenConfigUi += OpenConfigUi;
 
-        if (_config.ShowWindowOnLogin)
+        if (Config.ShowWindowOnLogin)
             _mainWindow.IsOpen = true;
     }
 
@@ -66,12 +74,30 @@ public sealed class Plugin : IDalamudPlugin
         _mainWindow.IsOpen = true;
     }
 
+    public void OpenConfigUi()
+    {
+        _configWindow!.IsOpen = true;
+    }
+
+
+    public void SaveConfig()
+    {
+        PluginInterface.SavePluginConfig(Config);
+    }
+
+    public void RefreshNow()
+    {
+        _refresh.ForceRefresh();
+    }
+
+
     public void Dispose()
     {
         CommandManager.RemoveHandler(CommandName);
 
         PluginInterface.UiBuilder.Draw -= DrawUI;
         PluginInterface.UiBuilder.OpenMainUi -= OpenMainUI;
+        PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi;
 
         _windowSystem.RemoveAllWindows();
 

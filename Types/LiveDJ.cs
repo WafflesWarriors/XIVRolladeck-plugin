@@ -12,6 +12,7 @@ public class LiveDJ
     public string? World { get; set; }
     public string? Address { get; set; }
 
+    public string Region { get; set; } = "";
     public string District { get; set; } = "";
     public string Ward { get; set; } = "";
     public string Plot { get; set; } = "";
