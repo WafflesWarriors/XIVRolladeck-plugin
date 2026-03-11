@@ -1,0 +1,180 @@
+﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Windowing;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using XIVRolladeck.Systems;
+using XIVRolladeck.Types;
+
+
+
+namespace XIVRolladeck.UI
+{
+    public class ConfigWindow : Window
+    {
+        private readonly Configuration _config;
+        private readonly Plugin _plugin;
+
+        
+
+        public ConfigWindow(Plugin plugin, Configuration config)
+            : base("XIV Rolladeck Configuration", ImGuiWindowFlags.NoCollapse)
+        {
+            _plugin = plugin;
+            _config = config;
+            
+
+            SizeConstraints = new WindowSizeConstraints
+            {
+                MinimumSize = new Vector2(350, 200),
+                MaximumSize = new Vector2(1000, 800)
+            };
+        }
+
+        public override void Draw()
+        {
+            // Debug marker
+            ImGui.Text("CONFIG WINDOW VERSION X");
+
+            // Show viewer count
+            var showViewerCount = _config.ShowViewerCount;
+            if (ImGui.Checkbox("Show viewer count", ref showViewerCount))
+            {
+                _config.ShowViewerCount = showViewerCount;
+                _plugin.SaveConfig();
+            }
+
+            // Enable auto-refresh
+            var enableAutoRefresh = _config.EnableAutoRefresh;
+            if (ImGui.Checkbox("Enable auto-refresh", ref enableAutoRefresh))
+            {
+                _config.EnableAutoRefresh = enableAutoRefresh;
+                _plugin.SaveConfig();
+            }
+
+            if (_config.EnableAutoRefresh)
+            {
+                var interval = _config.AutoRefreshIntervalSeconds;
+                if (ImGui.SliderInt("Auto-refresh interval (seconds)", ref interval, 30, 600))
+                {
+                    _config.AutoRefreshIntervalSeconds = interval;
+                    _plugin.SaveConfig();
+                }
+            }
+            // ----------------------
+            // REGION / DC / WORLD FILTERS
+            // ----------------------
+
+            ImGui.Separator();
+            ImGui.Text("Default Filters");
+
+            // ----------------------
+            // REGION DROPDOWN
+            // ----------------------
+            var regions = new List<string> { "(Any)" };
+            regions.AddRange(RegionData.Regions.Keys);
+
+            int regionIndex = regions.IndexOf(
+                string.IsNullOrEmpty(_config.SelectedRegion) ? "(Any)" : _config.SelectedRegion
+            );
+            if (regionIndex < 0) regionIndex = 0;
+
+            if (ImGui.Combo("Region", ref regionIndex, regions.ToArray(), regions.Count))
+            {
+                _config.SelectedRegion = regionIndex == 0 ? "" : regions[regionIndex];
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+
+            // ----------------------
+            // DATA CENTER DROPDOWN
+            // ----------------------
+            List<string> dcs = new() { "(Any)" };
+
+            if (!string.IsNullOrEmpty(_config.SelectedRegion) &&
+                RegionData.Regions.TryGetValue(_config.SelectedRegion, out var dcMap))
+            {
+                // Region selected → only DCs in that region
+                dcs.AddRange(dcMap.Keys);
+            }
+            else
+            {
+                // Region = Any → all DCs
+                dcs.AddRange(
+                    RegionData.Regions
+                        .SelectMany(r => r.Value.Keys)
+                        .Distinct()
+                );
+            }
+
+            int dcIndex = dcs.IndexOf(
+                string.IsNullOrEmpty(_config.SelectedDataCenter) ? "(Any)" : _config.SelectedDataCenter
+            );
+            if (dcIndex < 0) dcIndex = 0;
+
+            if (ImGui.Combo("Data Center", ref dcIndex, dcs.ToArray(), dcs.Count))
+            {
+                _config.SelectedDataCenter = dcIndex == 0 ? "" : dcs[dcIndex];
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+
+
+            // ----------------------
+            // WORLD DROPDOWN
+            // ----------------------
+
+            List<string> worlds = new() { "(Any)" };
+
+            bool hasRegion = !string.IsNullOrEmpty(_config.SelectedRegion);
+            bool hasDC = !string.IsNullOrEmpty(_config.SelectedDataCenter);
+
+            // 1. If a Data Center is selected, it ALWAYS determines the world list
+            if (hasDC)
+            {
+                // Find the region that contains this DC
+                foreach (var regionEntry in RegionData.Regions)
+                {
+                    if (regionEntry.Value.TryGetValue(_config.SelectedDataCenter, out var worldList))
+                    {
+                        worlds.AddRange(worldList);
+                        break;
+                    }
+                }
+            }
+            // 2. Region selected, DC = Any → all worlds in that region
+            else if (hasRegion && RegionData.Regions.TryGetValue(_config.SelectedRegion, out var regionDcMap))
+            {
+                worlds.AddRange(
+                    regionDcMap.Values
+                        .SelectMany(w => w)
+                        .Distinct()
+                );
+            }
+            // 3. Region = Any, DC = Any → all worlds
+            else
+            {
+                worlds.AddRange(
+                    RegionData.Regions.Values
+                        .SelectMany(dc => dc.Values)
+                        .SelectMany(w => w)
+                        .Distinct()
+                );
+            }
+
+            int worldIndex = worlds.IndexOf(
+                string.IsNullOrEmpty(_config.SelectedWorld) ? "(Any)" : _config.SelectedWorld
+            );
+            if (worldIndex < 0) worldIndex = 0;
+
+            if (ImGui.Combo("World", ref worldIndex, worlds.ToArray(), worlds.Count))
+            {
+                _config.SelectedWorld = worldIndex == 0 ? "" : worlds[worldIndex];
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+
+        }
+    }
+}
