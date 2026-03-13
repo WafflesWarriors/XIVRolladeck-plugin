@@ -37,7 +37,19 @@ public class DJCard : BaseCard
         DrawActionBar(
             $"dj_{dj.DjName}_{dj.Address}",
             (FontAwesomeIcon.Copy, "Copy Address", () => ImGui.SetClipboardText(dj.Address ?? "")), // TODO Convert to Lifestream Command later
-            (FontAwesomeIcon.ExternalLinkAlt,"Open Twitch", () => Dalamud.Utility.Util.OpenLink(dj.TwitchUrl)),
+            (FontAwesomeIcon.ExternalLinkAlt, "Open Twitch", () =>
+            {
+                var username = ExtractTwitchUsername(dj.TwitchUrl);
+                if (string.IsNullOrEmpty(username))
+                    return;
+
+                var url = _config.UseRolladeckWatchPage
+                    ? $"https://xivrolladeck.com/?watch={username}"
+                    : $"https://www.twitch.tv/{username}";
+
+                Dalamud.Utility.Util.OpenLink(url);
+            }
+        ),
             (FontAwesomeIcon.Star, "Save", () => Plugin.Log.Info($"Saved DJ {dj.DjName}")) // TODO Convert to Lifestream Addressbook entry later
         );
 

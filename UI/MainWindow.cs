@@ -15,6 +15,8 @@ public class MainWindow : Window, IDisposable
     private readonly DJCard _djCard;
     private readonly VenueCard _venueCard;
     private readonly Plugin _plugin;
+    private readonly Configuration _config;
+
 
 
     public MainWindow(RefreshController refresh, Configuration config, Plugin plugin)
@@ -23,6 +25,7 @@ public class MainWindow : Window, IDisposable
     {
         _refresh = refresh;
         _plugin = plugin;
+        _config = config;
 
         _djCard = new DJCard(config);
         _venueCard = new VenueCard(config);
@@ -49,11 +52,71 @@ public class MainWindow : Window, IDisposable
         ImGui.Text("XIV Rolladeck");
         ImGui.SameLine();
 
+        // Calculate layout
+        float buttonWidth = 70f;            // width of Refresh and Config buttons
+        float spacing = 6f;                 // spacing between elements
+        float clearButtonWidth = 22f;       // width of the "X" clear button
+        float iconWidth = 20f;              // width of the magnifying glass icon
+        float totalRightWidth = (buttonWidth * 3) + (spacing * 2);
+
+        // Compute search bar width
+        float searchBarWidth =
+            ImGui.GetWindowWidth()
+            - totalRightWidth
+            - iconWidth
+            - clearButtonWidth
+            - (spacing * 6)
+            - 10f; // extra padding to prevent layout issues
+
+
+        // Search bar
+        ImGui.PushItemWidth(searchBarWidth);
+
+        string search = _config.SearchTerm ?? "";
+        bool changed = ImGui.InputText("##SearchBar", ref search, 100);
+        if (changed)
+        {
+            _config.SearchTerm = search;
+            _plugin.SaveConfig();
+            _plugin.RefreshNow();
+        }
+
+        // Draw placeholder text when empty and not focused
+        if (string.IsNullOrEmpty(search) && !ImGui.IsItemActive())
+        {
+            var pos = ImGui.GetItemRectMin();
+            ImGui.SetCursorScreenPos(new System.Numerics.Vector2(pos.X + 4, pos.Y + 2));
+            ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 1f, 1f, 0.35f));
+            ImGui.TextUnformatted("Search DJs or Venues…");
+            ImGui.PopStyleColor();
+        }
+
+        //ImGui.PopItemWidth();
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 2f);
+
+        // Clear search button (only visible when text exists)
+        if (!string.IsNullOrEmpty(_config.SearchTerm))
+        {
+            if (ImGui.Button("X", new System.Numerics.Vector2(clearButtonWidth, 0)))
+            {
+                _config.SearchTerm = "";
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+        }
+        else
+        {
+            // Keep layout aligned even when clear button is hidden
+            ImGui.Dummy(new System.Numerics.Vector2(clearButtonWidth, 0));
+        }
+
+        ImGui.SameLine(ImGui.GetWindowWidth() - (buttonWidth * 2) - spacing);
+
         if (ImGui.Button("Refresh"))
             _refresh.ForceRefresh();
 
-        float rightSide = ImGui.GetWindowWidth() - 80; // adjust width if needed
-        ImGui.SameLine(rightSide);
+        ImGui.SameLine();
 
         if (ImGui.Button("Config"))
             _plugin.OpenConfigUi();

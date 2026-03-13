@@ -1,6 +1,7 @@
-﻿using Dalamud.Interface;
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
 using System;
+using System.Linq;
 using System.Numerics;
 
 namespace XIVRolladeck.UI;
@@ -52,6 +53,25 @@ public abstract class BaseCard
 
         ImGui.NewLine();
     }
+
+    protected static string? ExtractTwitchUsername(string? twitchUrl)
+    {
+        if (string.IsNullOrWhiteSpace(twitchUrl))
+            return null;
+
+        try
+        {
+            var uri = new Uri(twitchUrl);
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            return segments.LastOrDefault();
+        }
+        catch
+        {
+            // Fallback for malformed URLs
+            return twitchUrl.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+        }
+    }
+
 
 
 
