@@ -45,6 +45,14 @@ namespace XIVRolladeck.UI
                 _plugin.SaveConfig();
             }
 
+            // Use Rolladeck watch page
+            bool useRolladeck = _config.UseRolladeckWatchPage;
+            if (ImGui.Checkbox("Open streams using Rolladeck watch page", ref useRolladeck))
+            {
+                _config.UseRolladeckWatchPage = useRolladeck;
+                _plugin.SaveConfig();
+            }
+
             // Enable auto-refresh
             var enableAutoRefresh = _config.EnableAutoRefresh;
             if (ImGui.Checkbox("Enable auto-refresh", ref enableAutoRefresh))
