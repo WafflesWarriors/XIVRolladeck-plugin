@@ -59,19 +59,26 @@ public class RefreshController : IDisposable
         // Apply region/DC/world filtering
         var allDjs = _service.GetLiveDJs();
 
+        string search = _config.SearchTerm?.Trim().ToLowerInvariant() ?? "";
+
         CurrentDJs = allDjs
             .Where(dj =>
+                dj != null &&
                 (string.IsNullOrEmpty(_config.SelectedRegion) || dj.Region == _config.SelectedRegion) &&
                 (string.IsNullOrEmpty(_config.SelectedDataCenter) || dj.DataCenter == _config.SelectedDataCenter) &&
-                (string.IsNullOrEmpty(_config.SelectedWorld) || dj.World == _config.SelectedWorld)
+                (string.IsNullOrEmpty(_config.SelectedWorld) || dj.World == _config.SelectedWorld) &&
+                (string.IsNullOrEmpty(search) || dj.DjName.ToLowerInvariant().Contains(search) || (dj.VenueName?.ToLowerInvariant().Contains(search) ?? false))
             )
             .ToList();
 
         CurrentVenues = _service.GetLiveVenues()
             .Where(v =>
+            v != null &&
+            v.Dj != null &&
                 (string.IsNullOrEmpty(_config.SelectedRegion) || v.Dj.Region == _config.SelectedRegion) &&
                 (string.IsNullOrEmpty(_config.SelectedDataCenter) || v.Dj.DataCenter == _config.SelectedDataCenter) &&
-                (string.IsNullOrEmpty(_config.SelectedWorld) || v.Dj.World == _config.SelectedWorld)
+                (string.IsNullOrEmpty(_config.SelectedWorld) || v.Dj.World == _config.SelectedWorld) &&
+                (string.IsNullOrEmpty(search) || v.Dj.DjName.ToLowerInvariant().Contains(search) || v.Name.ToLowerInvariant().Contains(search))
             )
             .ToList();
 
