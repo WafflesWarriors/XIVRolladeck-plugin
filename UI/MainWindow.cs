@@ -2,16 +2,15 @@
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using System;
-using System.Linq;
 using System.Numerics;
 using XIVRolladeck.Systems;
-using XIVRolladeck.Types;
 
 namespace XIVRolladeck.UI;
 
 public class MainWindow : Window, IDisposable
 {
     private readonly RefreshController _refresh;
+    private readonly FavoritesManager _favorites;
     private readonly DJCard _djCard;
     private readonly VenueCard _venueCard;
     private readonly Plugin _plugin;
@@ -19,16 +18,17 @@ public class MainWindow : Window, IDisposable
 
 
 
-    public MainWindow(RefreshController refresh, Configuration config, Plugin plugin)
+    public MainWindow(RefreshController refresh, FavoritesManager favorites, Configuration config, Plugin plugin)
         : base("XIV Rolladeck##MainWindow",
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
         _refresh = refresh;
-        _plugin = plugin;
+        _favorites = favorites;
         _config = config;
+        _plugin = plugin;
 
-        _djCard = new DJCard(config);
-        _venueCard = new VenueCard(config);
+        _djCard = new DJCard(_config, _favorites);
+        _venueCard = new VenueCard(_config, _favorites);
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -153,6 +153,18 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTabItem();
             }
 
+            if (ImGui.BeginTabItem("Saved DJs"))
+            {
+                DrawSavedDjsTab();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Saved Venues"))
+            {
+                DrawSavedVenuesTab();
+                ImGui.EndTabItem();
+            }
+
             ImGui.EndTabBar();
         }
 
@@ -197,6 +209,48 @@ public class MainWindow : Window, IDisposable
 
         foreach (var venue in venues)
             _venueCard.Draw(venue);
+
+        ImGui.EndChild();
+    }
+
+    private void DrawSavedDjsTab()
+    {
+        var djs = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
+
+        if (djs.Count == 0)
+        {
+            DrawEmptyState("⭐ No saved DJs are live right now");
+            return;
+        }
+
+        ImGui.Text($"⭐ SAVED LIVE DJs — {djs.Count}");
+        ImGui.Spacing();
+
+        ImGui.BeginChild("SavedDJListRegion", new Vector2(0, -5), true);
+
+        foreach (var dj in djs)
+            _djCard.DrawTracked(dj);
+
+        ImGui.EndChild();
+    }
+
+    private void DrawSavedVenuesTab()
+    {
+        var venues = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
+
+        if (venues.Count == 0)
+        {
+            DrawEmptyState("⭐ No saved venues are live right now");
+            return;
+        }
+
+        ImGui.Text($"⭐ SAVED LIVE VENUES — {venues.Count}");
+        ImGui.Spacing();
+
+        ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, -5), true);
+
+        foreach (var venue in venues)
+            _venueCard.DrawTracked(venue);
 
         ImGui.EndChild();
     }
