@@ -4,6 +4,7 @@ using Dalamud.Interface.Windowing;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.UI;
 
@@ -15,6 +16,12 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static ICommandManager CommandManager { get; private set; } = null!;
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static IFramework Framework { get; private set; } = null!;
+    [PluginService] public static INotificationManager DalamudNotifications { get; private set; } = null!;
+
+    public static IPCLifestream Lifestream { get; private set; } = null!;
+    public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
+
+
 
     private const string CommandName = "/rolladeck";
 
@@ -22,6 +29,8 @@ public sealed class Plugin : IDalamudPlugin
     public Configuration Config { get; private set; }
 
     private readonly LiveDJService _service;
+    private readonly FavoritesManager _favorites;
+    private readonly Systems.NotificationManager _notifications;
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
@@ -32,12 +41,17 @@ public sealed class Plugin : IDalamudPlugin
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         SaveConfig();
 
-        // Core services
+        // IPC + systems
+        Lifestream = new IPCLifestream(PluginInterface, Log);
         _service = new LiveDJService();
-        _refresh = new RefreshController(Framework, _service, Config);
+        _favorites = new FavoritesManager(Config);
+        _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites);
+        NotificationManager = _notifications;
+        _refresh = new RefreshController(Framework, _service, Config, _notifications);
+
 
         // Main window
-        _mainWindow = new MainWindow(_refresh, Config, this);
+        _mainWindow = new MainWindow(_refresh, _favorites, Config, this);
         _windowSystem.AddWindow(_mainWindow);
 
         // Config window

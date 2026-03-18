@@ -53,6 +53,7 @@ namespace XIVRolladeck.UI
                 _plugin.SaveConfig();
             }
 
+            
             // Enable auto-refresh
             var enableAutoRefresh = _config.EnableAutoRefresh;
             if (ImGui.Checkbox("Enable auto-refresh", ref enableAutoRefresh))
@@ -182,6 +183,27 @@ namespace XIVRolladeck.UI
                 _plugin.SaveConfig();
                 _plugin.RefreshNow();
             }
+
+            ImGui.Separator();
+            ImGui.Text("Debug Tools");
+
+            bool debugNotifications = _config.DebugNotifications;
+            if (ImGui.Checkbox("Enable notification debug logging", ref debugNotifications))
+            {
+                _config.DebugNotifications = debugNotifications;
+                _plugin.SaveConfig();
+            }
+
+            if (ImGui.Button("Test DJ Notification"))
+            {
+                Plugin.NotificationManager.DebugSimulateDjLive();
+            }
+
+            if (ImGui.Button("Test Venue Notification"))
+            {
+                Plugin.NotificationManager.DebugSimulateVenueLive();
+            }
+
 
         }
     }

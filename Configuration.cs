@@ -1,5 +1,6 @@
 ﻿using Dalamud.Configuration;
 using System;
+using System.Collections.Generic;
 
 namespace XIVRolladeck;
 
@@ -14,8 +15,14 @@ public class Configuration : IPluginConfiguration
     public string SearchTerm { get; set; } = "";
     public bool UseRolladeckWatchPage { get; set; } = true;
 
-
     public string SelectedRegion { get; set; } = "";
     public string SelectedDataCenter { get; set; } = "";
     public string SelectedWorld { get; set; } = "";
+
+    public List<string> TrackedDjs { get; set; } = new();
+    public List<string> TrackedVenues { get; set; } = new();
+    public bool DebugNotifications { get; set; } = false;
+
+
+    public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using XIVRolladeck.Types;
+using XIVRolladeck.Systems;
 
 namespace XIVRolladeck.Systems;
 
@@ -11,6 +12,7 @@ public class RefreshController : IDisposable
     private readonly IFramework _framework;
     private readonly LiveDJService _service;
     private readonly Configuration _config;
+    private readonly NotificationManager _notifications;
 
     private DateTime _nextRefresh = DateTime.MinValue;
 
@@ -21,11 +23,12 @@ public class RefreshController : IDisposable
 
     public event Action? OnDataUpdated;
 
-    public RefreshController(IFramework framework, LiveDJService service, Configuration config)
+    public RefreshController(IFramework framework, LiveDJService service, Configuration config, NotificationManager notifications)
     {
         _framework = framework;
         _service = service;
         _config = config;
+        _notifications = notifications;
 
         _framework.Update += OnFrameworkUpdate;
         PerformRefresh();
@@ -83,6 +86,8 @@ public class RefreshController : IDisposable
             .ToList();
 
         LastUpdated = DateTime.Now;
+
+        _notifications.ProcessLiveState(CurrentDJs, CurrentVenues);
 
         OnDataUpdated?.Invoke();
     }
