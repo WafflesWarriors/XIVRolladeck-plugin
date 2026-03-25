@@ -23,14 +23,22 @@ public class VenueCard : BaseCard
         DrawInternal(venue, true);
     }
 
-    public void DrawTracked(Venue venue)
+    public void DrawTracked(Venue venue, bool isOffline = false)
     {
-        DrawInternal(venue, false);
+        DrawInternal(venue, false, isOffline);
     }
 
-    private void DrawInternal(Venue venue, bool showFullActions)
+    private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false)
     {
         BeginCard();
+
+        if (isOffline)
+        {
+            DrawOfflineVenueCard(venue);
+            EndCard();
+            return;
+        }
+
 
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
@@ -148,32 +156,80 @@ public class VenueCard : BaseCard
         EndCard();
     }
 
-        private bool CheckEntryData(Venue venue)
+    private bool CheckEntryData(Venue venue)
+    {
+        if (string.IsNullOrWhiteSpace(venue.World))
         {
-            if (string.IsNullOrWhiteSpace(venue.World))
-            {
-                Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing world");
-                return false;
-            }
-    
-            if (string.IsNullOrWhiteSpace(venue.Dj?.District))
-            {
-                Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing district");
-                return false;
-            }
-    
-            if (string.IsNullOrWhiteSpace(venue.Dj?.Ward))
-            {
-                Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing ward");
-                return false;
-            }
-    
-            if (string.IsNullOrWhiteSpace(venue.Dj?.Plot))
-            {
-                Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing plot");
-                return false;
-            }
-    
-            return true;
+            Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing world");
+            return false;
         }
+    
+        if (string.IsNullOrWhiteSpace(venue.Dj?.District))
+        {
+            Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing district");
+            return false;
+        }
+    
+        if (string.IsNullOrWhiteSpace(venue.Dj?.Ward))
+        {
+            Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing ward");
+            return false;
+        }
+    
+        if (string.IsNullOrWhiteSpace(venue.Dj?.Plot))
+        {
+            Plugin.Log.Warning($"Cannot create address book entry for '{venue.Name}' - missing plot");
+            return false;
+        }
+    
+        return true;
+    }
+
+    private void DrawOfflineVenueCard(Venue venue)
+    {
+        ImGui.SetWindowFontScale(1.15f);
+        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
+        ImGui.SetWindowFontScale(1.0f);
+
+        ImGui.TextDisabled($"DC: {venue.DataCenter}");
+        ImGui.TextDisabled($"Address: {venue.RawAddress}");
+
+        ImGui.Spacing();
+
+        DrawActionBar(
+            $"offline_venue_{venue.Name}",
+            (FontAwesomeIcon.ExternalLinkAlt, "Open Venue", new Action(() =>
+            {
+                var slugName = Slugify(venue.Name);
+                var slugWorld = Slugify(venue.World);
+
+                var url = $"https://xivrolladeck.com/venue/{slugName}-{slugWorld}";
+                Dalamud.Utility.Util.OpenLink(url);
+            })),
+
+
+            (FontAwesomeIcon.Star, "Untrack Venue", new Action(() =>
+            {
+                _favorites.ToggleVenue(venue);
+            }))
+        );
+    }
+
+    private static string Slugify(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return string.Empty;
+
+        var slug = input.Trim().ToLowerInvariant();
+
+        // Replace spaces with hyphens
+        slug = slug.Replace(" ", "-");
+
+        // Remove characters that aren't letters, numbers, or hyphens
+        slug = System.Text.RegularExpressions.Regex.Replace(slug, "[^a-z0-9-]", "");
+
+        return slug;
+    }
+
+
 }

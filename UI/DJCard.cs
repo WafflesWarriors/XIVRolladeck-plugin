@@ -22,14 +22,21 @@ public class DJCard : BaseCard
         DrawInternal(dj, true);
     }
 
-    public void DrawTracked(LiveDJ dj)
+    public void DrawTracked(LiveDJ dj, bool isOffline = false)
     {
-        DrawInternal(dj, false);
+        DrawInternal(dj, false, isOffline);
     }
 
-    private void DrawInternal(LiveDJ dj, bool showFullActions)
+    private void DrawInternal(LiveDJ dj, bool showFullActions, bool isOffline = false)
     {
         BeginCard();
+
+        if (isOffline)
+        {
+            DrawOfflineDjCard(dj);
+            EndCard();
+            return;
+        }
 
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
@@ -168,5 +175,48 @@ public class DJCard : BaseCard
     
         return true;
     }
+
+    private void DrawOfflineDjCard(LiveDJ dj)
+    {
+        ImGui.SetWindowFontScale(1.15f);
+        ImGui.TextUnformatted(dj.DjName);
+        ImGui.SetWindowFontScale(1.0f);
+
+        ImGui.Spacing();
+
+        DrawActionBar(
+            $"offline_dj_{dj.DjName}",
+            (FontAwesomeIcon.ExternalLinkAlt, "Open Stream", new Action(() =>
+            {
+                var username = ExtractTwitchUsername(dj.TwitchUrl);
+                if (!string.IsNullOrEmpty(username))
+                {
+                    var slugDjName = Slugify(dj.DjName);
+                    var url = _config.UseRolladeckWatchPage
+                        ? $"https://xivrolladeck.com/dj/{slugDjName}"
+                        : $"https://www.twitch.tv/{username}";
+
+                    Dalamud.Utility.Util.OpenLink(url);
+                }
+            })),
+
+            (FontAwesomeIcon.Star, "Untrack DJ", new Action(() =>
+            {
+                _favorites.ToggleDj(dj);
+            }))
+        );
+    }
+
+    private static string Slugify(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return string.Empty;
+
+        var slug = input.Trim().ToLowerInvariant();
+        slug = slug.Replace(" ", "-");
+        slug = System.Text.RegularExpressions.Regex.Replace(slug, "[^a-z0-9-]", "");
+        return slug;
+    }
+
 
 }

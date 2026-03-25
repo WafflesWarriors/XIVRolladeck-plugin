@@ -2,6 +2,7 @@
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 using System;
+using System.Linq;
 using System.Numerics;
 using XIVRolladeck.Systems;
 
@@ -165,6 +166,13 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTabItem();
             }
 
+            if (ImGui.BeginTabItem("Debug"))
+            {
+                DrawDebugTab();
+                ImGui.EndTabItem();
+            }
+
+
             ImGui.EndTabBar();
         }
 
@@ -215,43 +223,89 @@ public class MainWindow : Window, IDisposable
 
     private void DrawSavedDjsTab()
     {
-        var djs = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
+        var Livedjs = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
+        var allTracked = _favorites.SavedDjCache.Values.ToList();
+        var liveKeys = Livedjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var offlineDjs = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
+        
+        //--- DEBUG ---
+        ImGui.Text($"[DEBUG] LiveTracked: {Livedjs.Count}, Cached: {allTracked.Count}, Offline: {offlineDjs.Count}");
+        ImGui.Spacing();
+        //--- END DEBUG ---
 
-        if (djs.Count == 0)
+        if (Livedjs.Count == 0)
         {
-            DrawEmptyState("⭐ No saved DJs are live right now");
-            return;
+            DrawEmptyState("No saved DJs are live right now");
         }
 
-        ImGui.Text($"⭐ SAVED LIVE DJs — {djs.Count}");
+        if (Livedjs.Count > 0)
+        {
+            ImGui.Text($"SAVED LIVE DJs — {Livedjs.Count}");
+            ImGui.Spacing();
+
+            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, 400), true); // 0, -5
+
+            foreach (var dj in Livedjs)
+                _djCard.DrawTracked(dj, isOffline: false);
+
+            ImGui.EndChild();
+        }
+
+        ImGui.Spacing();
+        ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.BeginChild("SavedDJListRegion", new Vector2(0, -5), true);
+        ImGui.Text($"SAVED OFFLINE DJs — {offlineDjs.Count}");
+        ImGui.Spacing();
 
-        foreach (var dj in djs)
-            _djCard.DrawTracked(dj);
-
+        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, 400), true);
+        foreach (var dj in offlineDjs)
+            _djCard.DrawTracked(dj, isOffline: true);
         ImGui.EndChild();
+
     }
 
     private void DrawSavedVenuesTab()
     {
-        var venues = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
+        var liveVenues = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
+        var allTracked = _favorites.SavedVenueCache.Values.ToList();
+        var liveKeys = liveVenues.Select(v => _favorites.GetVenueKey(v)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var offlineVenues = allTracked.Where(t => !liveKeys.Contains(_favorites.GetVenueKey(t))).ToList();
 
-        if (venues.Count == 0)
+        //--- DEBUG ---
+        ImGui.Text($"[DEBUG] LiveTracked: {liveVenues.Count}, Cached: {allTracked.Count}, Offline: {offlineVenues.Count}");
+        ImGui.Spacing();
+        //--- END DEBUG ---
+
+        if (liveVenues.Count == 0)
         {
-            DrawEmptyState("⭐ No saved venues are live right now");
-            return;
+            DrawEmptyState("No saved venues are live right now");
         }
 
-        ImGui.Text($"⭐ SAVED LIVE VENUES — {venues.Count}");
+        if (liveVenues.Count > 0)
+        {
+            ImGui.Text($"SAVED LIVE VENUES — {liveVenues.Count}");
+            ImGui.Spacing();
+
+            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, 400), true);
+
+            foreach (var venue in liveVenues)
+                _venueCard.DrawTracked(venue, isOffline: false);
+
+            ImGui.EndChild();
+        }
+
+
+        ImGui.Spacing();
+        ImGui.Separator();
         ImGui.Spacing();
 
-        ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, -5), true);
+        ImGui.Text($"OFFLINE SAVED VENUES — {offlineVenues.Count}");
+        ImGui.Spacing();
 
-        foreach (var venue in venues)
-            _venueCard.DrawTracked(venue);
-
+        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, 400), true);
+        foreach (var venue in offlineVenues)
+            _venueCard.DrawTracked(venue, isOffline: true); 
         ImGui.EndChild();
     }
 
@@ -271,4 +325,101 @@ public class MainWindow : Window, IDisposable
         ImGui.SetCursorPosX((windowWidth - subSize.X) * 0.5f);
         ImGui.TextDisabled(sub);
     }
+
+    private void DrawDebugTab()
+    {
+        ImGui.Text($"SavedDjCache Count: {_favorites.SavedDjCache.Count}");
+        ImGui.Text($"SavedVenueCache Count: {_favorites.SavedVenueCache.Count}");
+        
+        if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
+        {
+            _favorites.Config.SavedDjCache.Clear();
+            _favorites.Config.SavedVenueCache.Clear();
+
+            _favorites.Config.TrackedDjs.Clear();
+            _favorites.Config.TrackedVenues.Clear();
+
+            _favorites.Config.Save();
+        }
+
+        ImGui.SameLine();
+        ImGui.TextDisabled("This clears EVERYTHING — tracked keys + offline cache");
+        //
+        // TRACKED DJ KEYS
+        //
+        ImGui.Text("Tracked DJ Keys");
+        ImGui.Separator();
+
+        var djKeys = _favorites.GetTrackedDjKeys();
+        if (djKeys.Count == 0)
+        {
+            ImGui.TextDisabled("No tracked DJs");
+        }
+        else
+        {
+            foreach (var key in djKeys)
+                ImGui.TextUnformatted(key);
+        }
+
+        ImGui.Spacing();
+        ImGui.Spacing();
+
+        //
+        // TRACKED VENUE KEYS
+        //
+        ImGui.Text("Tracked Venue Keys");
+        ImGui.Separator();
+
+        var venueKeys = _favorites.GetTrackedVenueKeys();
+        if (venueKeys.Count == 0)
+        {
+            ImGui.TextDisabled("No tracked venues");
+        }
+        else
+        {
+            foreach (var key in venueKeys)
+                ImGui.TextUnformatted(key);
+        }
+
+        ImGui.Spacing();
+        ImGui.Spacing();
+
+        //
+        // RESOLVED TRACKED DJs
+        //
+        ImGui.Text("Resolved Tracked DJs (from CurrentDJs)");
+        ImGui.Separator();
+
+        var resolvedDjs = _favorites.GetTrackedDjs(_refresh.CurrentDJs);
+        if (resolvedDjs.Count == 0)
+        {
+            ImGui.TextDisabled("No matches in current DJ list");
+        }
+        else
+        {
+            foreach (var dj in resolvedDjs)
+                ImGui.TextUnformatted($"{dj.DjName} — {dj.TwitchUrl}");
+        }
+
+        ImGui.Spacing();
+        ImGui.Spacing();
+
+        //
+        // RESOLVED TRACKED VENUES
+        //
+        ImGui.Text("Resolved Tracked Venues (from CurrentVenues)");
+        ImGui.Separator();
+
+        var resolvedVenues = _favorites.GetTrackedVenues(_refresh.CurrentVenues);
+        if (resolvedVenues.Count == 0)
+        {
+            ImGui.TextDisabled("No matches in current venue list");
+        }
+        else
+        {
+            foreach (var venue in resolvedVenues)
+                ImGui.TextUnformatted($"{venue.Name} — {venue.RawAddress}");
+        }
+    }
+
 }

@@ -1,6 +1,7 @@
 ﻿using Dalamud.Configuration;
 using System;
 using System.Collections.Generic;
+using XIVRolladeck.Types;
 
 namespace XIVRolladeck;
 
@@ -22,6 +23,9 @@ public class Configuration : IPluginConfiguration
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();
     public bool DebugNotifications { get; set; } = false;
+
+    public Dictionary<string, LiveDJ> SavedDjCache { get; set; } = new();
+    public Dictionary<string, Venue> SavedVenueCache { get; set; } = new();
 
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);

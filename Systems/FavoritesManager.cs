@@ -20,14 +20,29 @@ public sealed class FavoritesManager
 
     public bool IsTracked(Venue venue) => _config.TrackedVenues.Contains(GetVenueKey(venue), StringComparer.OrdinalIgnoreCase);
 
+    public Dictionary<string, LiveDJ> SavedDjCache => _config.SavedDjCache;
+    public Dictionary<string, Venue> SavedVenueCache => _config.SavedVenueCache;
+
+
+
     public void ToggleDj(LiveDJ dj)
     {
         var key = GetDjKey(dj);
 
+        // If already tracked → remove
         if (_config.TrackedDjs.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
             _config.TrackedDjs.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
+            SavedDjCache.Remove(key);
+        }
         else
+        {
+            // Add key
             _config.TrackedDjs.Add(key);
+
+            // Store snapshot for offline use
+            SavedDjCache[key] = dj;
+        }
 
         Save();
     }
@@ -36,10 +51,20 @@ public sealed class FavoritesManager
     {
         var key = GetVenueKey(venue);
 
+        // If already tracked → remove
         if (_config.TrackedVenues.Contains(key, StringComparer.OrdinalIgnoreCase))
+        {
             _config.TrackedVenues.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
+            SavedVenueCache.Remove(key);
+        }
         else
+        {
+            // Add key
             _config.TrackedVenues.Add(key);
+
+            // Store snapshot for offline use
+            SavedVenueCache[key] = venue;
+        }
 
         Save();
     }
@@ -53,6 +78,27 @@ public sealed class FavoritesManager
     {
         return liveVenues.Where(IsTracked).ToList();
     }
+    
+    public IReadOnlyList<LiveDJ> GetTrackedDjs(IReadOnlyList<LiveDJ> allDjs)
+    {
+        return allDjs.Where(IsTracked).ToList();
+    }
+
+    public IReadOnlyList<Venue> GetTrackedVenues(IReadOnlyList<Venue> allVenues)
+    {
+        return allVenues.Where(IsTracked).ToList();
+    }
+
+    public IReadOnlyList<string> GetTrackedDjKeys()
+    {
+        return _config.TrackedDjs;
+    }
+
+    public IReadOnlyList<string> GetTrackedVenueKeys()
+    {
+        return _config.TrackedVenues;
+    }
+
 
     public string GetDjKey(LiveDJ dj)
     {
