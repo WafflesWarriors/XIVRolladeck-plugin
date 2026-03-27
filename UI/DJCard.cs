@@ -1,6 +1,7 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using System;
+using System.Numerics;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
 
@@ -181,7 +182,7 @@ public class DJCard : BaseCard
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
         ImGui.SetWindowFontScale(1.0f);
-
+        ImGui.TextColored(new Vector4(1f, 0.1f, 0.1f, 1f), $"● Offline");
         ImGui.Spacing();
 
         DrawActionBar(

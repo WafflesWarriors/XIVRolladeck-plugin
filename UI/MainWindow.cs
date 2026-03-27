@@ -5,6 +5,7 @@ using System;
 using System.Linq;
 using System.Numerics;
 using XIVRolladeck.Systems;
+using XIVRolladeck.Types;
 
 namespace XIVRolladeck.UI;
 
@@ -240,10 +241,9 @@ public class MainWindow : Window, IDisposable
 
         if (Livedjs.Count > 0)
         {
-            ImGui.Text($"SAVED LIVE DJs — {Livedjs.Count}");
-            ImGui.Spacing();
+            DrawSectionHeader($"Saved Live DJs — {Livedjs.Count}", FontAwesomeIcon.Music);
 
-            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, 400), true); // 0, -5
+            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, 350), true);
 
             foreach (var dj in Livedjs)
                 _djCard.DrawTracked(dj, isOffline: false);
@@ -251,16 +251,16 @@ public class MainWindow : Window, IDisposable
             ImGui.EndChild();
         }
 
-        ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
+        DrawSectionHeader($"Offline Saved DJs — {offlineDjs.Count}", FontAwesomeIcon.Music);
 
-        ImGui.Text($"SAVED OFFLINE DJs — {offlineDjs.Count}");
-        ImGui.Spacing();
+        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, 0), true);
 
-        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, 400), true);
         foreach (var dj in offlineDjs)
+        {
+            
             _djCard.DrawTracked(dj, isOffline: true);
+            
+        }
         ImGui.EndChild();
 
     }
@@ -284,10 +284,9 @@ public class MainWindow : Window, IDisposable
 
         if (liveVenues.Count > 0)
         {
-            ImGui.Text($"SAVED LIVE VENUES — {liveVenues.Count}");
-            ImGui.Spacing();
-
-            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, 400), true);
+            DrawSectionHeader($"Saved Live Venues — {liveVenues.Count}", FontAwesomeIcon.Home);
+            
+            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, 350), true);
 
             foreach (var venue in liveVenues)
                 _venueCard.DrawTracked(venue, isOffline: false);
@@ -295,35 +294,53 @@ public class MainWindow : Window, IDisposable
             ImGui.EndChild();
         }
 
+        DrawSectionHeader($"Offline Saved Venues — {offlineVenues.Count}", FontAwesomeIcon.Clock);
+
+        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, 0), true);
+
+        foreach (var venue in offlineVenues)
+        {
+            
+            _venueCard.DrawTracked(venue, isOffline: true);
+            
+        }
+        ImGui.EndChild();
+    }
+
+    private void DrawSectionHeader(string title, FontAwesomeIcon icon)
+    {
+        ImGui.Spacing();
+        ImGui.SetWindowFontScale(1.25f);
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), $"{icon.ToIconString()}  {title}");
+        ImGui.SetWindowFontScale(1.0f);
 
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
-
-        ImGui.Text($"OFFLINE SAVED VENUES — {offlineVenues.Count}");
-        ImGui.Spacing();
-
-        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, 400), true);
-        foreach (var venue in offlineVenues)
-            _venueCard.DrawTracked(venue, isOffline: true); 
-        ImGui.EndChild();
     }
 
-    private void DrawEmptyState(string message)
+        private void DrawEmptyState(string message)
     {
         var windowWidth = ImGui.GetWindowWidth();
 
+        ImGui.Spacing();
+        ImGui.Spacing();
+
+        ImGui.SetWindowFontScale(1.15f);
         var size = ImGui.CalcTextSize(message);
         ImGui.SetCursorPosX((windowWidth - size.X) * 0.5f);
-        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + 50);
-        ImGui.TextDisabled(message);
+        ImGui.TextColored(new Vector4(1f, 1f, 1f, 0.55f), message);
+        ImGui.SetWindowFontScale(1.0f);
 
         ImGui.Spacing();
 
         const string sub = "The night is young. Check back soon.";
         var subSize = ImGui.CalcTextSize(sub);
         ImGui.SetCursorPosX((windowWidth - subSize.X) * 0.5f);
-        ImGui.TextDisabled(sub);
+        ImGui.TextColored(new Vector4(1f, 1f, 1f, 0.35f), sub);
+
+        ImGui.Spacing();
+        ImGui.Spacing();
     }
 
     private void DrawDebugTab()
