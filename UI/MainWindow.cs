@@ -1,6 +1,9 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
+using Dalamud.Interface.Textures;
+using Dalamud.Interface.Textures.TextureWraps;
+using Dalamud.Plugin.Services;
 using System;
 using System.Linq;
 using System.Numerics;
@@ -17,6 +20,7 @@ public class MainWindow : Window, IDisposable
     private readonly VenueCard _venueCard;
     private readonly Plugin _plugin;
     private readonly Configuration _config;
+    
 
 
 
@@ -28,8 +32,9 @@ public class MainWindow : Window, IDisposable
         _favorites = favorites;
         _config = config;
         _plugin = plugin;
+        
 
-        _djCard = new DJCard(_config, _favorites);
+        _djCard = new DJCard(_config, _favorites, Plugin.Avatars, _refresh);
         _venueCard = new VenueCard(_config, _favorites);
 
         Size = new Vector2(380, 300);
@@ -343,6 +348,28 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
+    private string GetDjVenueKey(LiveDJ dj)
+    {
+        var v = new Venue
+        {
+            Name = dj.VenueName ?? "(Unnamed Venue)",
+            RawAddress = dj.Address ?? "",
+            Dj = dj
+        };
+
+        if (int.TryParse(dj.Ward, out var ward))
+            v.Ward = ward;
+
+        if (int.TryParse(dj.Plot, out var plot))
+            v.Plot = plot;
+
+        if (Enum.TryParse<HousingZone>(dj.District ?? "", true, out var zone))
+            v.Zone = zone;
+
+        return _favorites.GetVenueKey(v);
+    }
+
+
     private void DrawDebugTab()
     {
         ImGui.Text($"SavedDjCache Count: {_favorites.SavedDjCache.Count}");
@@ -437,6 +464,30 @@ public class MainWindow : Window, IDisposable
             foreach (var venue in resolvedVenues)
                 ImGui.TextUnformatted($"{venue.Name} — {venue.RawAddress}");
         }
+
+        ImGui.Separator();
+        ImGui.Text("=== Venue Matching Test ===");
+        ImGui.Spacing();
+
+        foreach (var dj in _refresh.CurrentDJs)
+        {
+            var djKey = GetDjVenueKey(dj);
+
+            bool isSavedVenue = _favorites.SavedVenueCache.Values
+                .Any(saved => _favorites.GetVenueKey(saved) == djKey);
+
+            ImGui.TextColored(
+                isSavedVenue ? new Vector4(0.7f, 0.4f, 1f, 1f) : new Vector4(1f, 1f, 1f, 1f),
+                $"{dj.DjName} → {djKey}"
+            );
+
+            if (isSavedVenue)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(new Vector4(0.7f, 0.4f, 1f, 1f), " (MATCHED)");
+            }
+        }
+
     }
 
 }
