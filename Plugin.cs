@@ -1,6 +1,7 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
+using Dalamud.Interface.Textures;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -17,10 +18,11 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IPluginLog Log { get; private set; } = null!;
     [PluginService] public static IFramework Framework { get; private set; } = null!;
     [PluginService] public static INotificationManager DalamudNotifications { get; private set; } = null!;
+    [PluginService] public static ITextureProvider Textures { get; private set; } = null!;
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
-
+    public static AvatarService Avatars { get; private set; } = null!;
 
 
     private const string CommandName = "/rolladeck";
@@ -34,6 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
+  
 
     public Plugin()
     {
@@ -48,6 +51,7 @@ public sealed class Plugin : IDalamudPlugin
         _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites);
         NotificationManager = _notifications;
         _refresh = new RefreshController(Framework, _service, Config, _notifications);
+        Avatars = new AvatarService(PluginInterface, Textures, Log);
 
 
         // Main window
@@ -114,6 +118,8 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi;
 
         _windowSystem.RemoveAllWindows();
+
+        Avatars.Dispose();
 
         _refresh.Dispose();
         _service.Dispose();
