@@ -47,7 +47,7 @@ jobs:
       - name: Verify build artifact
         shell: bash
         run: |
-          ZIP="bin/Release/net10.0-windows/XIVRolladeck/latest.zip"
+          ZIP="bin/x64/Release/XIVRolladeck/latest.zip"
           if [ ! -f "$ZIP" ]; then
             echo "ERROR: Expected zip not found at $ZIP"
             echo "Build output:"
@@ -61,7 +61,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          files: bin/Release/net10.0-windows/XIVRolladeck/latest.zip
+          files: bin/x64/Release/XIVRolladeck/latest.zip
           generate_release_notes: true
 
       - name: Update repo.json
