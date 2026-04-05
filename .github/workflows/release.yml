@@ -1,0 +1,90 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          # Fetch full history so we can push the repo.json commit back
+          fetch-depth: 0
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: nuget-
+
+      - name: Extract version
+        id: version
+        shell: bash
+        run: |
+          TAG=${GITHUB_REF#refs/tags/v}
+          echo "tag=$TAG" >> $GITHUB_OUTPUT
+          # Pad to 4-part assembly version (e.g. 1.2.3 → 1.2.3.0)
+          IFS='.' read -ra PARTS <<< "$TAG"
+          while [ ${#PARTS[@]} -lt 4 ]; do PARTS+=("0"); done
+          echo "assembly=${PARTS[0]}.${PARTS[1]}.${PARTS[2]}.${PARTS[3]}" >> $GITHUB_OUTPUT
+
+      - name: Download Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive -Path dalamud.zip -DestinationPath "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+      - name: Build
+        run: dotnet build --configuration Release --nologo
+
+      - name: Verify build artifact
+        shell: bash
+        run: |
+          ZIP="bin/x64/Release/XIVRolladeck/latest.zip"
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Expected zip not found at $ZIP"
+            echo "Build output:"
+            find bin -name "*.zip" 2>/dev/null
+            exit 1
+          fi
+          echo "Found: $ZIP"
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          files: bin/x64/Release/XIVRolladeck/latest.zip
+          generate_release_notes: true
+
+      - name: Update repo.json
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.assembly }}"
+          TIMESTAMP=$(date +%s)
+          jq --arg v "$VERSION" --argjson t "$TIMESTAMP" \
+            '.[0].AssemblyVersion = $v | .[0].LastUpdate = $t' \
+            repo.json > repo.tmp.json && mv repo.tmp.json repo.json
+
+      - name: Commit repo.json
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add repo.json
+          git commit -m "chore: bump repo.json to ${{ steps.version.outputs.tag }}"
+          git push origin HEAD:master
