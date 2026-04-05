@@ -1,12 +1,11 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
-using Dalamud.Interface.Textures;
-using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
 using System;
 using System.Linq;
 using System.Numerics;
+using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
 
@@ -20,11 +19,9 @@ public class MainWindow : Window, IDisposable
     private readonly VenueCard _venueCard;
     private readonly Plugin _plugin;
     private readonly Configuration _config;
-    
 
-
-
-    public MainWindow(RefreshController refresh, FavoritesManager favorites, Configuration config, Plugin plugin)
+    public MainWindow(RefreshController refresh, FavoritesManager favorites, Configuration config, Plugin plugin,
+                      IPluginLog log, IPCLifestream lifestream, INotificationManager notifications, ImageCacheService images)
         : base("XIV Rolladeck##MainWindow",
             ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse)
     {
@@ -32,10 +29,9 @@ public class MainWindow : Window, IDisposable
         _favorites = favorites;
         _config = config;
         _plugin = plugin;
-        
 
-        _djCard = new DJCard(_config, _favorites, Plugin.Avatars, _refresh);
-        _venueCard = new VenueCard(_config, _favorites);
+        _djCard = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
+        _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -233,7 +229,7 @@ public class MainWindow : Window, IDisposable
         var allTracked = _favorites.SavedDjCache.Values.ToList();
         var liveKeys = Livedjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var offlineDjs = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
-        
+
         //--- DEBUG ---
         ImGui.Text($"[DEBUG] LiveTracked: {Livedjs.Count}, Cached: {allTracked.Count}, Offline: {offlineDjs.Count}");
         ImGui.Spacing();
@@ -262,9 +258,9 @@ public class MainWindow : Window, IDisposable
 
         foreach (var dj in offlineDjs)
         {
-            
+
             _djCard.DrawTracked(dj, isOffline: true);
-            
+
         }
         ImGui.EndChild();
 
@@ -290,7 +286,7 @@ public class MainWindow : Window, IDisposable
         if (liveVenues.Count > 0)
         {
             DrawSectionHeader($"Saved Live Venues — {liveVenues.Count}", FontAwesomeIcon.Home);
-            
+
             ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, 350), true);
 
             foreach (var venue in liveVenues)
@@ -305,9 +301,9 @@ public class MainWindow : Window, IDisposable
 
         foreach (var venue in offlineVenues)
         {
-            
+
             _venueCard.DrawTracked(venue, isOffline: true);
-            
+
         }
         ImGui.EndChild();
     }
@@ -324,7 +320,7 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-        private void DrawEmptyState(string message)
+    private void DrawEmptyState(string message)
     {
         var windowWidth = ImGui.GetWindowWidth();
 
@@ -348,33 +344,12 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-    private string GetDjVenueKey(LiveDJ dj)
-    {
-        var v = new Venue
-        {
-            Name = dj.VenueName ?? "(Unnamed Venue)",
-            RawAddress = dj.Address ?? "",
-            Dj = dj
-        };
-
-        if (int.TryParse(dj.Ward, out var ward))
-            v.Ward = ward;
-
-        if (int.TryParse(dj.Plot, out var plot))
-            v.Plot = plot;
-
-        if (Enum.TryParse<HousingZone>(dj.District ?? "", true, out var zone))
-            v.Zone = zone;
-
-        return _favorites.GetVenueKey(v);
-    }
-
 
     private void DrawDebugTab()
     {
         ImGui.Text($"SavedDjCache Count: {_favorites.SavedDjCache.Count}");
         ImGui.Text($"SavedVenueCache Count: {_favorites.SavedVenueCache.Count}");
-        
+
         if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
         {
             _favorites.Config.SavedDjCache.Clear();
@@ -471,14 +446,11 @@ public class MainWindow : Window, IDisposable
 
         foreach (var dj in _refresh.CurrentDJs)
         {
-            var djKey = GetDjVenueKey(dj);
-
-            bool isSavedVenue = _favorites.SavedVenueCache.Values
-                .Any(saved => _favorites.GetVenueKey(saved) == djKey);
+            bool isSavedVenue = _favorites.IsVenueTrackedForDj(dj);
 
             ImGui.TextColored(
                 isSavedVenue ? new Vector4(0.7f, 0.4f, 1f, 1f) : new Vector4(1f, 1f, 1f, 1f),
-                $"{dj.DjName} → {djKey}"
+                $"{dj.DjName} → {dj.VenueName ?? "(no venue)"}"
             );
 
             if (isSavedVenue)

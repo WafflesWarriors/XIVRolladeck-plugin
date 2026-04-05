@@ -15,15 +15,14 @@ namespace XIVRolladeck.UI
     {
         private readonly Configuration _config;
         private readonly Plugin _plugin;
+        private readonly NotificationManager _notifications;
 
-        
-
-        public ConfigWindow(Plugin plugin, Configuration config)
+        public ConfigWindow(Plugin plugin, Configuration config, NotificationManager notifications)
             : base("XIV Rolladeck Configuration", ImGuiWindowFlags.NoCollapse)
         {
             _plugin = plugin;
             _config = config;
-            
+            _notifications = notifications;
 
             SizeConstraints = new WindowSizeConstraints
             {
@@ -53,7 +52,7 @@ namespace XIVRolladeck.UI
                 _plugin.SaveConfig();
             }
 
-            
+
             // Enable auto-refresh
             var enableAutoRefresh = _config.EnableAutoRefresh;
             if (ImGui.Checkbox("Enable auto-refresh", ref enableAutoRefresh))
@@ -196,12 +195,12 @@ namespace XIVRolladeck.UI
 
             if (ImGui.Button("Test DJ Notification"))
             {
-                Plugin.NotificationManager.DebugSimulateDjLive();
+                _notifications.DebugSimulateDjLive();
             }
 
             if (ImGui.Button("Test Venue Notification"))
             {
-                Plugin.NotificationManager.DebugSimulateVenueLive();
+                _notifications.DebugSimulateVenueLive();
             }
 
 

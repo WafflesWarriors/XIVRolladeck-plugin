@@ -15,7 +15,7 @@ public class LiveDJService : IDisposable
 
     public IReadOnlyList<LiveDJ> CurrentDJs => _currentDJs;
     public IReadOnlyList<LiveDJ> GetLiveDJs() => CurrentDJs;
-    
+
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
     public DateTime CacheExpiresAt { get; private set; } = DateTime.MinValue;
     public bool IsRefreshing { get; private set; }
@@ -47,13 +47,11 @@ public class LiveDJService : IDisposable
                 return;
             }
 
-            _currentDJs.Clear();
-            _currentDJs.AddRange(
-                (response.LiveDjs ?? new List<LiveDJ>())
-                    .Where(dj => !string.IsNullOrWhiteSpace(dj.Address))
-            );
+            var allDjs = response.LiveDjs ?? new List<LiveDJ>();
 
-            foreach (var dj in response.LiveDjs ?? new List<LiveDJ>())
+            // Enrich DC and Region on the full response before filtering,
+            // so all downstream consumers (filters, notifications) see complete data.
+            foreach (var dj in allDjs)
             {
                 if (string.IsNullOrWhiteSpace(dj.DataCenter) && !string.IsNullOrWhiteSpace(dj.World))
                 {
@@ -66,6 +64,9 @@ public class LiveDJService : IDisposable
                     dj.Region = region;
                 }
             }
+
+            _currentDJs.Clear();
+            _currentDJs.AddRange(allDjs.Where(dj => !string.IsNullOrWhiteSpace(dj.Address)));
 
             LastUpdated = DateTime.UtcNow;
 

@@ -22,7 +22,7 @@ public sealed class Plugin : IDalamudPlugin
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
-    public static AvatarService Avatars { get; private set; } = null!;
+    public static ImageCacheService Images { get; private set; } = null!;
 
 
     private const string CommandName = "/rolladeck";
@@ -36,7 +36,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
-  
+
 
     public Plugin()
     {
@@ -48,18 +48,18 @@ public sealed class Plugin : IDalamudPlugin
         Lifestream = new IPCLifestream(PluginInterface, Log);
         _service = new LiveDJService();
         _favorites = new FavoritesManager(Config);
-        _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites);
+        _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites, Log);
         NotificationManager = _notifications;
-        _refresh = new RefreshController(Framework, _service, Config, _notifications);
-        Avatars = new AvatarService(PluginInterface, Textures, Log);
+        _refresh = new RefreshController(Framework, _service, Config, _notifications, Log);
+        Images = new ImageCacheService(PluginInterface, Textures, Log);
 
 
         // Main window
-        _mainWindow = new MainWindow(_refresh, _favorites, Config, this);
+        _mainWindow = new MainWindow(_refresh, _favorites, Config, this, Log, Lifestream, DalamudNotifications, Images);
         _windowSystem.AddWindow(_mainWindow);
 
         // Config window
-        _configWindow = new ConfigWindow(this, Config);
+        _configWindow = new ConfigWindow(this, Config, _notifications);
         _windowSystem.AddWindow(_configWindow);
 
         // Command
@@ -119,7 +119,7 @@ public sealed class Plugin : IDalamudPlugin
 
         _windowSystem.RemoveAllWindows();
 
-        Avatars.Dispose();
+        Images.Dispose();
 
         _refresh.Dispose();
         _service.Dispose();

@@ -1,6 +1,5 @@
 ﻿using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Plugin.Services;
-using FFXIVClientStructs.FFXIV.Common.Lua;
 using System;
 using System.Collections.Generic;
 using XIVRolladeck.Types;
@@ -12,16 +11,17 @@ public sealed class NotificationManager
 {
     private readonly DalamudNotificationManager _notifications;
     private readonly FavoritesManager _favorites;
+    private readonly IPluginLog _log;
 
     private readonly HashSet<string> _liveTrackedDjKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _liveTrackedVenueKeys = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _liveNotificationKeys = new(StringComparer.OrdinalIgnoreCase);
-    
 
-    public NotificationManager(DalamudNotificationManager notifications, FavoritesManager favorites)
+    public NotificationManager(DalamudNotificationManager notifications, FavoritesManager favorites, IPluginLog log)
     {
         _notifications = notifications;
         _favorites = favorites;
+        _log = log;
     }
 
     public void ProcessLiveState(IReadOnlyList<LiveDJ> liveDjs, IReadOnlyList<Venue> liveVenues)
@@ -31,12 +31,12 @@ public sealed class NotificationManager
         var currentNotificationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         bool debug = _favorites.Config.DebugNotifications;
-        
+
         // Debug logging to verify the live state processing
         if (debug)
         {
-            Plugin.Log.Info("=== Notification Debug Tick ===");
-            Plugin.Log.Info($"Live DJs: {liveDjs.Count}, Live Venues: {liveVenues.Count}");
+            _log.Info("=== Notification Debug Tick ===");
+            _log.Info($"Live DJs: {liveDjs.Count}, Live Venues: {liveVenues.Count}");
         }
 
         foreach (var dj in liveDjs)
@@ -45,9 +45,7 @@ public sealed class NotificationManager
             bool isTracked = _favorites.IsTracked(dj);
 
             if (debug)
-            {
-                Plugin.Log.Info($"DJ Check: {dj.DjName} | Key={key} | Tracked={isTracked}");
-            }
+                _log.Info($"DJ Check: {dj.DjName} | Key={key} | Tracked={isTracked}");
 
             if (!isTracked)
                 continue;
@@ -62,9 +60,7 @@ public sealed class NotificationManager
                 !_liveNotificationKeys.Contains(notificationKey);
 
             if (debug)
-            {
-                Plugin.Log.Info($"DJ NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
-            }
+                _log.Info($"DJ NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
 
             if (shouldNotify)
                 NotifyTrackedDjLive(dj);
@@ -76,9 +72,7 @@ public sealed class NotificationManager
             bool isTracked = _favorites.IsTracked(venue);
 
             if (debug)
-            {
-                Plugin.Log.Info($"Venue Check: {venue.Name} | Key={key} | Tracked={isTracked}");
-            }
+                _log.Info($"Venue Check: {venue.Name} | Key={key} | Tracked={isTracked}");
 
             if (!isTracked)
                 continue;
@@ -93,9 +87,7 @@ public sealed class NotificationManager
                 !_liveNotificationKeys.Contains(notificationKey);
 
             if (debug)
-            {
-                Plugin.Log.Info($"Venue NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
-            }
+                _log.Info($"Venue NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
 
             if (shouldNotify)
                 NotifyTrackedVenueLive(venue);
@@ -115,7 +107,7 @@ public sealed class NotificationManager
     {
         var where = string.IsNullOrWhiteSpace(dj.VenueName) ? "an unnamed venue" : dj.VenueName.Trim();
 
-        Plugin.Log.Info($"[Notification] DJ Live: {dj.DjName} at {where}");
+        _log.Info($"[Notification] DJ Live: {dj.DjName} at {where}");
 
         _notifications.AddNotification(new Notification
         {
@@ -127,7 +119,7 @@ public sealed class NotificationManager
 
     private void NotifyTrackedVenueLive(Venue venue)
     {
-        Plugin.Log.Info($"[Notification] Venue Live: {venue.Name}");
+        _log.Info($"[Notification] Venue Live: {venue.Name}");
 
         _notifications.AddNotification(new Notification
         {
@@ -154,7 +146,7 @@ public sealed class NotificationManager
 
     public void SendTestNotification()
     {
-        Plugin.Log.Info("[Debug] Sending test notification through NotificationManager.");
+        _log.Info("[Debug] Sending test notification through NotificationManager.");
 
         _notifications.AddNotification(new Notification
         {
@@ -163,6 +155,7 @@ public sealed class NotificationManager
             Type = NotificationType.Info
         });
     }
+
     public void DebugSimulateDjLive()
     {
         var fakeDj = new LiveDJ
@@ -175,9 +168,8 @@ public sealed class NotificationManager
             ViewerCount = 42
         };
 
-        Plugin.Log.Info("[Debug] Simulating DJ live via NotificationManager.DebugSimulateDjLive");
+        _log.Info("[Debug] Simulating DJ live via NotificationManager.DebugSimulateDjLive");
 
-        // Bypass tracking logic and call the real notification method
         NotifyTrackedDjLive(fakeDj);
     }
 
@@ -195,7 +187,7 @@ public sealed class NotificationManager
 
         var fakeVenue = new Venue("Test Venue", "Mist 2-2", fakeDj);
 
-        Plugin.Log.Info("[Debug] Simulating venue live via NotificationManager.DebugSimulateVenueLive");
+        _log.Info("[Debug] Simulating venue live via NotificationManager.DebugSimulateVenueLive");
 
         NotifyTrackedVenueLive(fakeVenue);
     }

@@ -78,7 +78,7 @@ public sealed class FavoritesManager
     {
         return liveVenues.Where(IsTracked).ToList();
     }
-    
+
     public IReadOnlyList<LiveDJ> GetTrackedDjs(IReadOnlyList<LiveDJ> allDjs)
     {
         return allDjs.Where(IsTracked).ToList();
@@ -118,6 +118,31 @@ public sealed class FavoritesManager
         return $"venue:{Normalize(venue.World)}|{Normalize(venue.Name)}|{Normalize(venue.RawAddress)}";
     }
 
+    /// <summary>
+    /// Returns true if the venue associated with this DJ's current gig is tracked,
+    /// without requiring the caller to manually construct a Venue object first.
+    /// </summary>
+    public bool IsVenueTrackedForDj(LiveDJ dj)
+    {
+        if (string.IsNullOrEmpty(dj.VenueName))
+            return false;
+
+        var venue = new Venue
+        {
+            Name = dj.VenueName,
+            RawAddress = dj.Address ?? "",
+            Dj = dj,
+            Ward = dj.Ward,
+            Plot = dj.Plot
+        };
+
+        if (Enum.TryParse<HousingZone>(dj.District ?? "", true, out var zone))
+            venue.Zone = zone;
+
+        var key = GetVenueKey(venue);
+        return SavedVenueCache.Values.Any(v => GetVenueKey(v) == key);
+    }
+
     private void Save()
     {
         _config.TrackedDjs = _config.TrackedDjs
@@ -129,6 +154,16 @@ public sealed class FavoritesManager
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+        // Prune cache entries whose tracking keys no longer exist.
+        // This prevents unbounded growth as DJs/venues are tracked and untracked over time.
+        var djKeySet = new HashSet<string>(_config.TrackedDjs, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _config.SavedDjCache.Keys.Except(djKeySet, StringComparer.OrdinalIgnoreCase).ToList())
+            _config.SavedDjCache.Remove(key);
+
+        var venueKeySet = new HashSet<string>(_config.TrackedVenues, StringComparer.OrdinalIgnoreCase);
+        foreach (var key in _config.SavedVenueCache.Keys.Except(venueKeySet, StringComparer.OrdinalIgnoreCase).ToList())
+            _config.SavedVenueCache.Remove(key);
 
         _config.Save();
     }
