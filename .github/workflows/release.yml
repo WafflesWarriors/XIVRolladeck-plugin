@@ -35,6 +35,12 @@ jobs:
           while [ ${#PARTS[@]} -lt 4 ]; do PARTS+=("0"); done
           echo "assembly=${PARTS[0]}.${PARTS[1]}.${PARTS[2]}.${PARTS[3]}" >> $GITHUB_OUTPUT
 
+      - name: Download Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive -Path dalamud.zip -DestinationPath "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
       - name: Build
         run: dotnet build --configuration Release --nologo
 
