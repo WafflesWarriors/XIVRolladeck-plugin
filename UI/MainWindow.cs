@@ -1,4 +1,5 @@
 using Dalamud.Bindings.ImGui;
+using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
@@ -18,6 +19,19 @@ public class MainWindow : Window, IDisposable
     private DjSortMode _venueSortMode;
     private DjSortMode _savedDjSortMode;
     private DjSortMode _savedVenueSortMode;
+
+    private static readonly Vector2 DefaultWindowSize = new(530f, 800f);
+
+    private float _lastWindowWidth  = 530f;
+    private bool  _wasPfVisible     = false;
+    private bool  _resetSizePending = false;
+
+    public void RequestSizeReset()
+    {
+        Size = DefaultWindowSize;
+        SizeCondition = ImGuiCond.Always;
+        _resetSizePending = true;
+    }
 
     private readonly RefreshController _refresh;
     private readonly FavoritesManager _favorites;
@@ -46,7 +60,7 @@ public class MainWindow : Window, IDisposable
         _djCard    = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
         _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
 
-        Size = new Vector2(530, 900);
+        Size = DefaultWindowSize;
         SizeCondition = ImGuiCond.FirstUseEver;
 
         TitleBarButtons.Add(new TitleBarButton
@@ -59,8 +73,60 @@ public class MainWindow : Window, IDisposable
 
     public void Dispose() { }
 
+    public override unsafe void PreDraw()
+    {
+        if (_resetSizePending)
+        {
+            Size = DefaultWindowSize;
+            SizeCondition = ImGuiCond.Always;
+        }
+
+        if (!_config.AttachToPartyFinder) return;
+
+        var addon      = Plugin.GameGui.GetAddonByName("LookingForGroup", 1);
+        bool pfVisible = !addon.IsNull && addon.IsVisible;
+
+        if (pfVisible)
+        {
+            const float gap = 4f;
+
+            // RootNode->Height * Scale gives the actual rendered screen height
+            float pfHeight = 0f;
+            var atkUnit = (AtkUnitBase*)(nint)addon;
+            if (atkUnit != null && atkUnit->RootNode != null)
+                pfHeight = atkUnit->RootNode->Height * atkUnit->Scale;
+
+            ImGui.SetNextWindowPos(new Vector2(addon.X - _lastWindowWidth - gap, addon.Y));
+            if (pfHeight > 0)
+                ImGui.SetNextWindowSize(new Vector2(_lastWindowWidth, pfHeight));
+
+            Flags |= ImGuiWindowFlags.NoMove;
+            Flags |= ImGuiWindowFlags.NoResize;
+            _wasPfVisible = true;
+        }
+        else
+        {
+            Flags &= ~ImGuiWindowFlags.NoMove;
+            Flags &= ~ImGuiWindowFlags.NoResize;
+
+            if (_wasPfVisible)
+            {
+                _wasPfVisible = false;
+                if (_config.CloseWithPartyFinder)
+                    IsOpen = false;
+            }
+        }
+    }
+
     public override void Draw()
     {
+        if (_resetSizePending)
+        {
+            _resetSizePending = false;
+            SizeCondition = ImGuiCond.FirstUseEver;
+        }
+
+        _lastWindowWidth = ImGui.GetWindowSize().X;
         DrawHeader();
         ImGui.Separator();
         DrawContent();

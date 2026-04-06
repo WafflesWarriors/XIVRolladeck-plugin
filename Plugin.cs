@@ -5,6 +5,7 @@ using Dalamud.Interface.Textures;
 using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
+using Dalamud.Game.Gui;
 using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.UI;
@@ -19,6 +20,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IFramework Framework { get; private set; } = null!;
     [PluginService] public static INotificationManager DalamudNotifications { get; private set; } = null!;
     [PluginService] public static ITextureProvider Textures { get; private set; } = null!;
+    [PluginService] public static IGameGui GameGui { get; private set; } = null!;
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
@@ -72,9 +74,25 @@ public sealed class Plugin : IDalamudPlugin
         PluginInterface.UiBuilder.Draw += DrawUI;
         PluginInterface.UiBuilder.OpenMainUi += OpenMainUI;
         PluginInterface.UiBuilder.OpenConfigUi += OpenConfigUi;
+        Framework.Update += OnFrameworkUpdate;
 
         if (Config.ShowWindowOnLogin)
             _mainWindow.IsOpen = true;
+    }
+
+    private bool _wasPfOpen = false;
+
+    private void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework framework)
+    {
+        if (!Config.AttachToPartyFinder) return;
+
+        var addon   = GameGui.GetAddonByName("LookingForGroup", 1);
+        bool pfOpen = !addon.IsNull && addon.IsVisible;
+
+        if (pfOpen && !_wasPfOpen)
+            _mainWindow.IsOpen = true;
+
+        _wasPfOpen = pfOpen;
     }
 
     private void OnCommand(string command, string args)
@@ -108,11 +126,17 @@ public sealed class Plugin : IDalamudPlugin
         _refresh.ForceRefresh();
     }
 
+    public void ResetMainWindowSize()
+    {
+        _mainWindow.RequestSizeReset();
+    }
+
 
     public void Dispose()
     {
         CommandManager.RemoveHandler(CommandName);
 
+        Framework.Update -= OnFrameworkUpdate;
         PluginInterface.UiBuilder.Draw -= DrawUI;
         PluginInterface.UiBuilder.OpenMainUi -= OpenMainUI;
         PluginInterface.UiBuilder.OpenConfigUi -= OpenConfigUi;

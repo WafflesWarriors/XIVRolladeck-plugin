@@ -106,6 +106,22 @@ public class ConfigWindow : Window
         { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
 
         ImGui.Spacing();
+        SectionHeader("Party Finder");
+
+        bool attachToPf = _config.AttachToPartyFinder;
+        if (ImGui.Checkbox("Attach to Party Finder window", ref attachToPf))
+        { _config.AttachToPartyFinder = attachToPf; _plugin.SaveConfig(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Automatically opens XIV Rolladeck beside the Party Finder window and follows it when it moves.");
+
+        if (_config.AttachToPartyFinder)
+        {
+            bool closePf = _config.CloseWithPartyFinder;
+            if (ImGui.Checkbox("Close when Party Finder closes", ref closePf))
+            { _config.CloseWithPartyFinder = closePf; _plugin.SaveConfig(); }
+        }
+
+        ImGui.Spacing();
         SectionHeader("Auto-Refresh");
 
         bool autoRefresh = _config.EnableAutoRefresh;
@@ -222,6 +238,8 @@ public class ConfigWindow : Window
         if (ImGui.Button("Test DJ Notification"))   _notifications.DebugSimulateDjLive();
         ImGui.SameLine();
         if (ImGui.Button("Test Venue Notification")) _notifications.DebugSimulateVenueLive();
+        ImGui.SameLine();
+        if (ImGui.Button("Reset Window Size")) _plugin.ResetMainWindowSize();
 
         ImGui.Spacing();
         ImGui.Separator();

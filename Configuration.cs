@@ -28,6 +28,9 @@ public class Configuration : IPluginConfiguration
     public DjSortMode DefaultSavedVenueSortMode { get; set; } = DjSortMode.Random;
     public ViewMode CardViewMode { get; set; } = ViewMode.Card;
 
+    public bool AttachToPartyFinder { get; set; } = true;
+    public bool CloseWithPartyFinder { get; set; } = false;
+
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();
     public bool DebugNotifications { get; set; } = false;
