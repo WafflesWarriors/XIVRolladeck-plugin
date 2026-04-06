@@ -6,6 +6,8 @@ namespace XIVRolladeck.Types;
 
 public enum DjSortMode { Random, ViewerCount, Alphabetical, DataCenter }
 
+public enum ViewMode { Card, Compact }
+
 public enum DataCenter
 {
     Aether,

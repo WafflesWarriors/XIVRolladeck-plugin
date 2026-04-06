@@ -1,4 +1,4 @@
-﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
@@ -16,6 +16,8 @@ public class MainWindow : Window, IDisposable
 {
     private DjSortMode _djSortMode;
     private DjSortMode _venueSortMode;
+    private DjSortMode _savedDjSortMode;
+    private DjSortMode _savedVenueSortMode;
 
     private readonly RefreshController _refresh;
     private readonly FavoritesManager _favorites;
@@ -36,10 +38,12 @@ public class MainWindow : Window, IDisposable
         _plugin = plugin;
         _lifestream = lifestream;
 
-        _djSortMode   = config.DefaultSortMode;
-        _venueSortMode = config.DefaultVenueSortMode;
+        _djSortMode        = config.DefaultSortMode;
+        _venueSortMode     = config.DefaultVenueSortMode;
+        _savedDjSortMode   = config.DefaultSavedDjSortMode;
+        _savedVenueSortMode = config.DefaultSavedVenueSortMode;
 
-        _djCard = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
+        _djCard    = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
         _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
 
         Size = new Vector2(530, 900);
@@ -53,16 +57,12 @@ public class MainWindow : Window, IDisposable
         });
     }
 
-    public void Dispose()
-    {
-    }
+    public void Dispose() { }
 
     public override void Draw()
     {
         DrawHeader();
         ImGui.Separator();
-        DrawStatus();
-        ImGui.Spacing();
         DrawContent();
     }
 
@@ -77,12 +77,11 @@ public class MainWindow : Window, IDisposable
         const float addrBookWidth    = 30f;
         const float rightPad         = 3f;
 
-        // Logo size = title line height + item spacing + search bar (frame) height
         float logoSize = ImGui.GetTextLineHeight() * 1.15f
                        + ImGui.GetStyle().ItemSpacing.Y
                        + ImGui.GetFrameHeight();
 
-        // ── Logo (left, spans 2 rows) ────────────────────────────────────────
+        // ── Logo ────────────────────────────────────────────────────────────
         Plugin.Images.QueueLoad(LogoUrl, LogoKey);
         var logoTex = Plugin.Images.GetCached(LogoKey);
         if (logoTex is ISharedImmediateTexture shared)
@@ -98,22 +97,39 @@ public class MainWindow : Window, IDisposable
                     ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), 4f);
             }
         }
+        var logoScreenPos = ImGui.GetCursorScreenPos();
         ImGui.Dummy(new Vector2(logoSize, logoSize));
+        // Invisible button overlaid on the logo for click-to-open
+        ImGui.SetCursorScreenPos(logoScreenPos);
+        if (ImGui.InvisibleButton("##logolink", new Vector2(logoSize, logoSize)))
+            Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open xivrolladeck.com");
         ImGui.SameLine(0, 8f);
 
-        // Capture layout metrics BEFORE BeginGroup — values drift inside groups
         float contentRight   = ImGui.GetContentRegionMax().X;
         float groupStartX    = ImGui.GetCursorPosX();
         float buttonAnchorX  = contentRight - iconAreaWidth - spacing - addrBookWidth - rightPad;
         float searchBarWidth = buttonAnchorX - groupStartX - clearButtonWidth - (spacing * 2);
 
-        // ── Right group: Title (line 1) + Search row (line 2) ───────────────
+        // ── Right group: Title row (line 1) + Search row (line 2) ───────────
         ImGui.BeginGroup();
 
+        // Line 1: "XIV ROLLADECK" left + "Updated X ago" right
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(1f, 0.42f, 0.55f, 1f), "XIV ROLLADECK");
         ImGui.SetWindowFontScale(1.0f);
 
+        ImGui.SameLine();
+        string statusText = _refresh.LastUpdated > DateTime.MinValue
+            ? (DateTime.Now - _refresh.LastUpdated).TotalMinutes < 1
+                ? "Updated just now"
+                : $"Updated {(int)(DateTime.Now - _refresh.LastUpdated).TotalMinutes}m ago"
+            : "Loading…";
+        float statusWidth = ImGui.CalcTextSize(statusText).X;
+        ImGui.SetCursorPosX(contentRight - statusWidth);
+        ImGui.TextDisabled(statusText);
+
+        // Line 2: search bar + refresh + address book
         ImGui.PushItemWidth(searchBarWidth);
         string search = _config.SearchTerm ?? "";
         if (ImGui.InputText("##SearchBar", ref search, 100))
@@ -169,58 +185,6 @@ public class MainWindow : Window, IDisposable
         ImGui.EndGroup();
     }
 
-    private void DrawStatus()
-    {
-        if (_refresh.LastUpdated > DateTime.MinValue)
-        {
-            var ago = DateTime.Now - _refresh.LastUpdated;
-            string text = ago.TotalMinutes < 1 ? "Updated just now" : $"Updated {(int)ago.TotalMinutes}m ago";
-            ImGui.TextDisabled(text);
-        }
-        else
-        {
-            ImGui.TextDisabled("Loading…");
-        }
-
-        // Quick DC filter — right-aligned on the same line
-        ImGui.SameLine();
-        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter);
-        string dcLabel = hasDcFilter ? _config.SelectedDataCenter! : "All DCs";
-        float btnW = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
-        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - btnW);
-        if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        if (ImGui.Button($"{dcLabel}##dcquick")) ImGui.OpenPopup("QuickDCPopup");
-        if (hasDcFilter) ImGui.PopStyleColor();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
-
-        if (ImGui.BeginPopup("QuickDCPopup"))
-        {
-            if (ImGui.Selectable("All DCs", !hasDcFilter))
-            {
-                _config.SelectedDataCenter = "";
-                _config.SelectedWorld = "";
-                _plugin.SaveConfig();
-                _plugin.RefreshNow();
-            }
-            ImGui.Separator();
-            foreach (var (region, dcs) in RegionData.Regions)
-            {
-                ImGui.TextDisabled(region);
-                foreach (var dc in dcs.Keys)
-                {
-                    if (ImGui.Selectable($"  {dc}", _config.SelectedDataCenter == dc))
-                    {
-                        _config.SelectedDataCenter = dc;
-                        _config.SelectedWorld = "";
-                        _plugin.SaveConfig();
-                        _plugin.RefreshNow();
-                    }
-                }
-            }
-            ImGui.EndPopup();
-        }
-    }
-
     private void DrawContent()
     {
         ImGui.BeginChild("TabContainer", new Vector2(0, 0), false);
@@ -257,9 +221,117 @@ public class MainWindow : Window, IDisposable
         ImGui.EndChild();
     }
 
+    /// <summary>
+    /// Draws the unified tab header: purple title+count on the left,
+    /// [All DCs] [Card/Compact toggle] [Sort] right-aligned.
+    /// sortPopupId/sortMode/onSortChange are used for the sort popup.
+    /// </summary>
+    private void DrawTabHeader(string title, int count, string sortPopupId,
+        ref DjSortMode sortMode, Action onSortChanged)
+    {
+        var contentRight = ImGui.GetContentRegionMax().X;
+
+        // Right-side buttons — measure widths so we can push title left of them
+        // Sort button: icon only (~24px frame)
+        // Toggle button: icon only (~24px frame)
+        // DC button: variable text
+        const float btnSpacing = 4f;
+        const float iconBtnW   = 24f;
+
+        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter);
+        string dcLabel   = hasDcFilter ? _config.SelectedDataCenter! : "All DCs";
+        float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
+
+        float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
+
+        // ── Title ───────────────────────────────────────────────────────────
+        ImGui.SetWindowFontScale(1.25f);
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), $"{title} — {count}");
+        ImGui.SetWindowFontScale(1.0f);
+
+        // ── DC filter button ─────────────────────────────────────────────────
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(contentRight - rightBlockW);
+        if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        if (ImGui.Button($"{dcLabel}##dchdr_{sortPopupId}")) ImGui.OpenPopup($"QuickDC_{sortPopupId}");
+        if (hasDcFilter) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
+
+        if (ImGui.BeginPopup($"QuickDC_{sortPopupId}"))
+        {
+            if (ImGui.Selectable("All DCs", !hasDcFilter))
+            {
+                _config.SelectedDataCenter = "";
+                _config.SelectedWorld      = "";
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+            ImGui.Separator();
+            foreach (var (region, dcs) in RegionData.Regions)
+            {
+                ImGui.TextDisabled(region);
+                foreach (var dc in dcs.Keys)
+                {
+                    if (ImGui.Selectable($"  {dc}", _config.SelectedDataCenter == dc))
+                    {
+                        _config.SelectedDataCenter = dc;
+                        _config.SelectedWorld      = "";
+                        _plugin.SaveConfig();
+                        _plugin.RefreshNow();
+                    }
+                }
+            }
+            ImGui.EndPopup();
+        }
+
+        // ── Card/Compact toggle ──────────────────────────────────────────────
+        ImGui.SameLine(0, btnSpacing);
+        bool isCompact = _config.CardViewMode == ViewMode.Compact;
+        var toggleIcon = isCompact ? FontAwesomeIcon.Th : FontAwesomeIcon.List;
+        if (isCompact) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{toggleIcon.ToIconString()}##viewtoggle_{sortPopupId}"))
+        {
+            _config.CardViewMode = isCompact ? ViewMode.Card : ViewMode.Compact;
+            _plugin.SaveConfig();
+        }
+        ImGui.PopFont();
+        if (isCompact) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(isCompact ? "Switch to Card view" : "Switch to Compact view");
+
+        // ── Sort button ──────────────────────────────────────────────────────
+        ImGui.SameLine(0, btnSpacing);
+        bool sortActive = sortMode != DjSortMode.Random;
+        if (sortActive) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{FontAwesomeIcon.Filter.ToIconString()}##sort_{sortPopupId}"))
+            ImGui.OpenPopup(sortPopupId);
+        ImGui.PopFont();
+        if (sortActive) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort");
+
+        if (ImGui.BeginPopup(sortPopupId))
+        {
+            if (ImGui.Selectable("Random (default)",    sortMode == DjSortMode.Random))       { sortMode = DjSortMode.Random;       onSortChanged(); }
+            if (ImGui.Selectable("Viewers (high → low)", sortMode == DjSortMode.ViewerCount)) { sortMode = DjSortMode.ViewerCount;  onSortChanged(); }
+            if (ImGui.Selectable("Alphabetical",         sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
+            if (ImGui.Selectable("By Datacenter",        sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
+            ImGui.EndPopup();
+        }
+
+        ImGui.Spacing();
+    }
+
     private void DrawLiveDjsTab()
     {
         var djs = _refresh.CurrentDJs;
+
+        DrawTabHeader("Live DJs", djs.Count, "DjSortPopup", ref _djSortMode, () =>
+        {
+            _config.DefaultSortMode = _djSortMode;
+            _plugin.SaveConfig();
+        });
 
         if (djs.Count == 0)
         {
@@ -267,43 +339,12 @@ public class MainWindow : Window, IDisposable
             return;
         }
 
-        // Count + right-aligned sort button on same line
-        ImGui.Text($"🔴 LIVE DJs — {djs.Count}");
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - 24f);
-        ImGui.PushFont(UiBuilder.IconFont);
-        bool sortActive = _djSortMode != DjSortMode.Random;
-        if (sortActive) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        if (ImGui.Button($"{FontAwesomeIcon.Filter.ToIconString()}##djsort"))
-            ImGui.OpenPopup("DjSortPopup");
-        if (sortActive) ImGui.PopStyleColor();
-        ImGui.PopFont();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort");
+        var sorted = ApplySort(djs, _djSortMode);
 
-        if (ImGui.BeginPopup("DjSortPopup"))
-        {
-            if (ImGui.Selectable("Random (default)", _djSortMode == DjSortMode.Random))             { _djSortMode = DjSortMode.Random;       _config.DefaultSortMode = _djSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("Viewers (high → low)",  _djSortMode == DjSortMode.ViewerCount))  { _djSortMode = DjSortMode.ViewerCount;  _config.DefaultSortMode = _djSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("Alphabetical",           _djSortMode == DjSortMode.Alphabetical)) { _djSortMode = DjSortMode.Alphabetical; _config.DefaultSortMode = _djSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("By Datacenter",          _djSortMode == DjSortMode.DataCenter))   { _djSortMode = DjSortMode.DataCenter;   _config.DefaultSortMode = _djSortMode; _plugin.SaveConfig(); }
-            ImGui.EndPopup();
-        }
-
-        ImGui.Spacing();
-
-        var sorted = _djSortMode switch
-        {
-            DjSortMode.ViewerCount  => djs.OrderByDescending(d => d.ViewerCount).ToList(),
-            DjSortMode.Alphabetical => djs.OrderBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
-            DjSortMode.DataCenter   => djs.OrderBy(d => d.DataCenter, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
-            _                       => djs.ToList()
-        };
-
+        _djCard.SetChildContext("DJListRegion");
         ImGui.BeginChild("DJListRegion", new Vector2(0, -5), true);
-
         foreach (var dj in sorted)
-            _djCard.Draw(dj);
-
+            _djCard.Draw(dj, _config.CardViewMode);
         ImGui.EndChild();
     }
 
@@ -311,126 +352,225 @@ public class MainWindow : Window, IDisposable
     {
         var venues = _refresh.CurrentVenues;
 
+        DrawTabHeader("Open Venues", venues.Count, "VenueSortPopup", ref _venueSortMode, () =>
+        {
+            _config.DefaultVenueSortMode = _venueSortMode;
+            _plugin.SaveConfig();
+        });
+
         if (venues.Count == 0)
         {
             DrawEmptyState("🏠 No venues currently open");
             return;
         }
 
-        ImGui.Text($"🏠 OPEN VENUES — {venues.Count}");
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - 24f);
-        ImGui.PushFont(UiBuilder.IconFont);
-        bool sortActive = _venueSortMode != DjSortMode.Random;
-        if (sortActive) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        if (ImGui.Button($"{FontAwesomeIcon.Filter.ToIconString()}##venuesort"))
-            ImGui.OpenPopup("VenueSortPopup");
-        if (sortActive) ImGui.PopStyleColor();
-        ImGui.PopFont();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort");
+        var sorted = ApplyVenueSort(venues, _venueSortMode);
 
-        if (ImGui.BeginPopup("VenueSortPopup"))
-        {
-            if (ImGui.Selectable("Random (default)", _venueSortMode == DjSortMode.Random))             { _venueSortMode = DjSortMode.Random;       _config.DefaultVenueSortMode = _venueSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("Viewers (high → low)",  _venueSortMode == DjSortMode.ViewerCount))  { _venueSortMode = DjSortMode.ViewerCount;  _config.DefaultVenueSortMode = _venueSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("Alphabetical",           _venueSortMode == DjSortMode.Alphabetical)) { _venueSortMode = DjSortMode.Alphabetical; _config.DefaultVenueSortMode = _venueSortMode; _plugin.SaveConfig(); }
-            if (ImGui.Selectable("By Datacenter",          _venueSortMode == DjSortMode.DataCenter))   { _venueSortMode = DjSortMode.DataCenter;   _config.DefaultVenueSortMode = _venueSortMode; _plugin.SaveConfig(); }
-            ImGui.EndPopup();
-        }
-
-        ImGui.Spacing();
-
-        var sorted = _venueSortMode switch
-        {
-            DjSortMode.ViewerCount  => venues.OrderByDescending(v => v.Dj?.ViewerCount ?? 0).ToList(),
-            DjSortMode.Alphabetical => venues.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            DjSortMode.DataCenter   => venues.OrderBy(v => v.DataCenter, StringComparer.OrdinalIgnoreCase).ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
-            _                       => venues.ToList()
-        };
-
+        _venueCard.SetChildContext("VenueListRegion");
         ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
-
         foreach (var venue in sorted)
-            _venueCard.Draw(venue);
-
+            _venueCard.Draw(venue, _config.CardViewMode);
         ImGui.EndChild();
     }
 
     private void DrawSavedDjsTab()
     {
-        var Livedjs = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
-        var allTracked = _favorites.SavedDjCache.Values.ToList();
-        var liveKeys = Livedjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var offlineDjs = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
+        var liveDjs     = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
+        var allTracked  = _favorites.SavedDjCache.Values.ToList();
+        var liveKeys    = liveDjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var offlineDjs  = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
 
-        // ~1.5 card heights (banner ~105 + body ~175 = 280 * 1.5 ≈ 420)
+        DrawTabHeader("Saved Live DJs", liveDjs.Count, "SavedDjSortPopup", ref _savedDjSortMode, () =>
+        {
+            _config.DefaultSavedDjSortMode = _savedDjSortMode;
+            _plugin.SaveConfig();
+        });
+
         const float offlineChildH  = 420f;
-        // offline child + section header (~55px) reserve for negative-height live child
         const float offlineReserve = 475f;
 
-        if (Livedjs.Count > 0)
-        {
-            DrawSectionHeader($"Saved Live DJs — {Livedjs.Count}", FontAwesomeIcon.Music);
+        var sortedLive    = ApplySort(liveDjs, _savedDjSortMode);
+        var sortedOffline = ApplySort(offlineDjs, _savedDjSortMode);
 
+        if (liveDjs.Count > 0)
+        {
+            _djCard.SetChildContext("SavedDJListRegion");
             ImGui.BeginChild("SavedDJListRegion", new Vector2(0, -offlineReserve), true);
-            foreach (var dj in Livedjs)
-                _djCard.DrawTracked(dj, isOffline: false);
+            foreach (var dj in sortedLive)
+                _djCard.DrawTracked(dj, _config.CardViewMode, isOffline: false);
             ImGui.EndChild();
         }
         else
         {
-            DrawEmptyState("No saved DJs are live right now");
+            ImGui.TextDisabled("  None live right now");
+            ImGui.Spacing();
         }
 
-        DrawSectionHeader($"Offline Saved DJs — {offlineDjs.Count}", FontAwesomeIcon.Music);
+        DrawSectionHeader($"Offline Saved DJs — {offlineDjs.Count}");
 
-        float offlineH = Livedjs.Count > 0 ? offlineChildH : 0f;
+        float offlineH = liveDjs.Count > 0 ? offlineChildH : 0f;
+        _djCard.SetChildContext("SavedDJOfflineListRegion");
         ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, offlineH), true);
-        foreach (var dj in offlineDjs)
-            _djCard.DrawTracked(dj, isOffline: true);
+        foreach (var dj in sortedOffline)
+            _djCard.DrawTracked(dj, _config.CardViewMode, isOffline: true);
         ImGui.EndChild();
     }
 
     private void DrawSavedVenuesTab()
     {
-        var liveVenues = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
-        var allTracked = _favorites.SavedVenueCache.Values.ToList();
-        var liveKeys = liveVenues.Select(v => _favorites.GetVenueKey(v)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var liveVenues    = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
+        var allTracked    = _favorites.SavedVenueCache.Values.ToList();
+        var liveKeys      = liveVenues.Select(v => _favorites.GetVenueKey(v)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var offlineVenues = allTracked.Where(t => !liveKeys.Contains(_favorites.GetVenueKey(t))).ToList();
+
+        DrawTabHeader("Saved Live Venues", liveVenues.Count, "SavedVenueSortPopup", ref _savedVenueSortMode, () =>
+        {
+            _config.DefaultSavedVenueSortMode = _savedVenueSortMode;
+            _plugin.SaveConfig();
+        });
 
         const float offlineChildH  = 420f;
         const float offlineReserve = 475f;
 
+        var sortedLive    = ApplyVenueSort(liveVenues, _savedVenueSortMode);
+        var sortedOffline = ApplyVenueSort(offlineVenues, _savedVenueSortMode);
+
         if (liveVenues.Count > 0)
         {
-            DrawSectionHeader($"Saved Live Venues — {liveVenues.Count}", FontAwesomeIcon.Home);
-
+            _venueCard.SetChildContext("SavedVenueListRegion");
             ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, -offlineReserve), true);
-            foreach (var venue in liveVenues)
-                _venueCard.DrawTracked(venue, isOffline: false);
+            foreach (var venue in sortedLive)
+                _venueCard.DrawTracked(venue, _config.CardViewMode, isOffline: false);
             ImGui.EndChild();
         }
         else
         {
-            DrawEmptyState("No saved venues are live right now");
+            ImGui.TextDisabled("  None live right now");
+            ImGui.Spacing();
         }
 
-        DrawSectionHeader($"Offline Saved Venues — {offlineVenues.Count}", FontAwesomeIcon.Clock);
+        DrawSectionHeader($"Offline Saved Venues — {offlineVenues.Count}");
 
         float offlineH = liveVenues.Count > 0 ? offlineChildH : 0f;
+        _venueCard.SetChildContext("SavedVenueOfflineListRegion");
         ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, offlineH), true);
-        foreach (var venue in offlineVenues)
-            _venueCard.DrawTracked(venue, isOffline: true);
+        foreach (var venue in sortedOffline)
+            _venueCard.DrawTracked(venue, _config.CardViewMode, isOffline: true);
         ImGui.EndChild();
     }
 
-    private void DrawSectionHeader(string title, FontAwesomeIcon icon)
+    private static System.Collections.Generic.List<LiveDJ> ApplySort(
+        System.Collections.Generic.IEnumerable<LiveDJ> source, DjSortMode mode) => mode switch
+    {
+        DjSortMode.ViewerCount  => source.OrderByDescending(d => d.ViewerCount).ToList(),
+        DjSortMode.Alphabetical => source.OrderBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
+        DjSortMode.DataCenter   => source.OrderBy(d => d.DataCenter, StringComparer.OrdinalIgnoreCase)
+                                         .ThenBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
+        _                       => source.ToList()
+    };
+
+    private static System.Collections.Generic.List<Venue> ApplyVenueSort(
+        System.Collections.Generic.IEnumerable<Venue> source, DjSortMode mode) => mode switch
+    {
+        DjSortMode.ViewerCount  => source.OrderByDescending(v => v.Dj?.ViewerCount ?? 0).ToList(),
+        DjSortMode.Alphabetical => source.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+        DjSortMode.DataCenter   => source.OrderBy(v => v.DataCenter, StringComparer.OrdinalIgnoreCase)
+                                         .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+        _                       => source.ToList()
+    };
+
+    /// <summary>
+    /// Draws only the right-aligned buttons (DC filter, view toggle, sort) with no title.
+    /// Used by Saved DJs and Saved Venues tabs where section headers serve as the titles.
+    /// </summary>
+    private void DrawTabButtons(string sortPopupId, ref DjSortMode sortMode, Action onSortChanged)
+    {
+        var contentRight = ImGui.GetContentRegionMax().X;
+        const float btnSpacing = 4f;
+        const float iconBtnW   = 24f;
+
+        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter);
+        string dcLabel   = hasDcFilter ? _config.SelectedDataCenter! : "All DCs";
+        float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
+
+        float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
+
+        ImGui.SetCursorPosX(contentRight - rightBlockW);
+
+        if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        if (ImGui.Button($"{dcLabel}##dchdr_{sortPopupId}")) ImGui.OpenPopup($"QuickDC_{sortPopupId}");
+        if (hasDcFilter) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
+
+        if (ImGui.BeginPopup($"QuickDC_{sortPopupId}"))
+        {
+            if (ImGui.Selectable("All DCs", !hasDcFilter))
+            {
+                _config.SelectedDataCenter = "";
+                _config.SelectedWorld      = "";
+                _plugin.SaveConfig();
+                _plugin.RefreshNow();
+            }
+            ImGui.Separator();
+            foreach (var (region, dcs) in RegionData.Regions)
+            {
+                ImGui.TextDisabled(region);
+                foreach (var dc in dcs.Keys)
+                {
+                    if (ImGui.Selectable($"  {dc}", _config.SelectedDataCenter == dc))
+                    {
+                        _config.SelectedDataCenter = dc;
+                        _config.SelectedWorld      = "";
+                        _plugin.SaveConfig();
+                        _plugin.RefreshNow();
+                    }
+                }
+            }
+            ImGui.EndPopup();
+        }
+
+        ImGui.SameLine(0, btnSpacing);
+        bool isCompact = _config.CardViewMode == ViewMode.Compact;
+        var toggleIcon = isCompact ? FontAwesomeIcon.Th : FontAwesomeIcon.List;
+        if (isCompact) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{toggleIcon.ToIconString()}##viewtoggle_{sortPopupId}"))
+        {
+            _config.CardViewMode = isCompact ? ViewMode.Card : ViewMode.Compact;
+            _plugin.SaveConfig();
+        }
+        ImGui.PopFont();
+        if (isCompact) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(isCompact ? "Switch to Card view" : "Switch to Compact view");
+
+        ImGui.SameLine(0, btnSpacing);
+        bool sortActive = sortMode != DjSortMode.Random;
+        if (sortActive) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{FontAwesomeIcon.Filter.ToIconString()}##sort_{sortPopupId}"))
+            ImGui.OpenPopup(sortPopupId);
+        ImGui.PopFont();
+        if (sortActive) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort");
+
+        if (ImGui.BeginPopup(sortPopupId))
+        {
+            if (ImGui.Selectable("Random (default)",     sortMode == DjSortMode.Random))       { sortMode = DjSortMode.Random;       onSortChanged(); }
+            if (ImGui.Selectable("Viewers (high → low)", sortMode == DjSortMode.ViewerCount))  { sortMode = DjSortMode.ViewerCount;  onSortChanged(); }
+            if (ImGui.Selectable("Alphabetical",          sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
+            if (ImGui.Selectable("By Datacenter",         sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
+            ImGui.EndPopup();
+        }
+
+        ImGui.Spacing();
+    }
+
+    private void DrawSectionHeader(string title)
     {
         ImGui.Spacing();
         ImGui.SetWindowFontScale(1.25f);
-        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), $"{icon.ToIconString()}  {title}");
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), title);
         ImGui.SetWindowFontScale(1.0f);
-
         ImGui.Spacing();
         ImGui.Separator();
         ImGui.Spacing();
@@ -459,6 +599,4 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
         ImGui.Spacing();
     }
-
-
 }

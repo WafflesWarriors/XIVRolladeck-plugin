@@ -24,6 +24,9 @@ public class Configuration : IPluginConfiguration
     public string SelectedWorld { get; set; } = "";
     public DjSortMode DefaultSortMode { get; set; } = DjSortMode.Random;
     public DjSortMode DefaultVenueSortMode { get; set; } = DjSortMode.Random;
+    public DjSortMode DefaultSavedDjSortMode { get; set; } = DjSortMode.Random;
+    public DjSortMode DefaultSavedVenueSortMode { get; set; } = DjSortMode.Random;
+    public ViewMode CardViewMode { get; set; } = ViewMode.Card;
 
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();

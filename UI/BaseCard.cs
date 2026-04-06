@@ -20,7 +20,22 @@ public abstract class BaseCard
     private const float MinCardWidth  = 390f; // never narrower than this (e.g. saved cards with few buttons)
 
     private Vector2 _cardStart;
-    private float   _cardWidth = 0f;   // 0 = not yet measured; DrawBanner falls back to content region width
+    private float   _cardWidth = 0f;
+    private string  _currentChild = "";
+    private readonly System.Collections.Generic.Dictionary<string, float> _childWidths = new();
+
+    /// <summary>
+    /// Call before each BeginChild that renders cards. Switches the width context
+    /// so DrawBanner uses the stored width from that child's previous frame,
+    /// preventing cross-child contamination when scroll regions have different widths.
+    /// </summary>
+    public void SetChildContext(string childId)
+    {
+        _currentChild = childId;
+        float ownWidth = _childWidths.TryGetValue(childId, out var w) ? w : 0f;
+        float maxKnown = _childWidths.Count > 0 ? System.Linq.Enumerable.Max(_childWidths.Values) : 0f;
+        _cardWidth = Math.Max(ownWidth, maxKnown);
+    }
     private bool    _cardIsLive;
     private bool    _cardIsOffline;
 
@@ -50,8 +65,11 @@ public abstract class BaseCard
 
         var cardEnd = ImGui.GetItemRectMax();
 
-        // Measure content width, enforce minimum, store for next frame's banner
-        _cardWidth = Math.Max(cardEnd.X - _cardStart.X + CardPadRight, MinCardWidth);
+        // Measure content width — keep whichever is larger: measured, inherited, or minimum.
+        // This ensures offline cards (fewer buttons) match the width of live cards (more buttons).
+        float measured = cardEnd.X - _cardStart.X + CardPadRight;
+        _cardWidth = Math.Max(Math.Max(measured, _cardWidth), MinCardWidth);
+        if (_currentChild != "") _childWidths[_currentChild] = _cardWidth;
 
         var p1 = new Vector2(_cardStart.X, _cardStart.Y);
         var p2 = new Vector2(_cardStart.X + _cardWidth, cardEnd.Y + 2f);
@@ -78,7 +96,7 @@ public abstract class BaseCard
     /// </summary>
     protected (Vector2 Origin, Vector2 Size)? DrawBanner(ISharedImmediateTexture? tex, bool isLive)
     {
-        float bannerWidth  = _cardWidth > 0f ? _cardWidth : ImGui.GetContentRegionAvail().X;
+        float bannerWidth = _cardWidth > 0f ? _cardWidth : MinCardWidth;
         float bannerHeight = MathF.Floor(bannerWidth / 3f); // 3:1 display height, bottom-crop of 2:1 image
         var   bannerPos    = ImGui.GetCursorScreenPos();
 

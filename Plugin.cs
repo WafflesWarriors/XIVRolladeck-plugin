@@ -27,7 +27,7 @@ public sealed class Plugin : IDalamudPlugin
 
     private const string CommandName = "/rolladeck";
 
-    private readonly WindowSystem _windowSystem = new("XIVRolladeck");
+    private readonly WindowSystem _windowSystem = new("XIV Rolladeck");
     public Configuration Config { get; private set; }
 
     private readonly LiveDJService _service;

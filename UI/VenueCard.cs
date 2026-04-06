@@ -31,8 +31,8 @@ public class VenueCard : BaseCard
         _images        = images;
     }
 
-    public void Draw(Venue venue)                                  => DrawInternal(venue, true,  false, false);
-    public void DrawTracked(Venue venue, bool isOffline = false)   => DrawInternal(venue, true,  isOffline, true);
+    public void Draw(Venue venue, ViewMode viewMode = ViewMode.Card)                               => DrawInternal(venue, true, false, false, viewMode);
+    public void DrawTracked(Venue venue, ViewMode viewMode = ViewMode.Card, bool isOffline = false) => DrawInternal(venue, true, isOffline, true, viewMode);
 
     private void DrawLogo(string? url, string key, bool isLive, bool isDjSaved, bool isSaved, bool isSavedTab)
     {
@@ -83,7 +83,7 @@ public class VenueCard : BaseCard
         ImGui.SameLine(0, 8f);
     }
 
-    private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false, bool isSavedTab = false)
+    private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false, bool isSavedTab = false, ViewMode viewMode = ViewMode.Card)
     {
         bool isLive    = !isOffline;
         bool isSaved   = _favorites.IsTracked(venue);
@@ -98,11 +98,11 @@ public class VenueCard : BaseCard
             _images.QueueLoad(venue.VenueLogoUrl, logoKey);
 
         // ── Banner: drawn before BeginCard so it's outside the group ──────────
-        var bannerTex  = _images.GetCached(bannerKey);
-        if (bannerTex == null)
-            bannerTex = _images.GetFallbackBanner();
-
-        var bannerInfo = DrawBanner(bannerTex, isLive);
+        if (viewMode == ViewMode.Card)
+        {
+            var bannerTex = _images.GetCached(bannerKey) ?? _images.GetFallbackBanner();
+            DrawBanner(bannerTex, isLive);
+        }
 
         // ── Card body ──────────────────────────────────────────────────────────
         var cardId = $"venuecard_{venue.Name}_{venue.RawAddress}";

@@ -95,10 +95,10 @@ public class DJCard : BaseCard
         ImGui.SameLine(0, 8f);
     }
 
-    public void Draw(LiveDJ dj)                           => DrawInternal(dj, true, false, false);
-    public void DrawTracked(LiveDJ dj, bool isOffline = false) => DrawInternal(dj, true,  isOffline, true);
+    public void Draw(LiveDJ dj, ViewMode viewMode = ViewMode.Card)                               => DrawInternal(dj, true, false, false, viewMode);
+    public void DrawTracked(LiveDJ dj, ViewMode viewMode = ViewMode.Card, bool isOffline = false) => DrawInternal(dj, true, isOffline, true, viewMode);
 
-    private void DrawInternal(LiveDJ dj, bool showFullActions, bool isOffline, bool isSavedTab)
+    private void DrawInternal(LiveDJ dj, bool showFullActions, bool isOffline, bool isSavedTab, ViewMode viewMode = ViewMode.Card)
     {
         bool isLive       = !isOffline && _refresh.CurrentDJs.Any(l => l.DjName == dj.DjName);
         bool isSaved      = _favorites.IsTracked(dj);
@@ -114,7 +114,7 @@ public class DJCard : BaseCard
 
         // ── Banner: drawn before BeginCard so it's outside the group ──────────
         var bannerTex  = _images.GetCached(bannerKey);
-        var bannerInfo = DrawBanner(bannerTex, isLive);
+        var bannerInfo = viewMode == ViewMode.Card ? DrawBanner(bannerTex, isLive) : null;
 
         // ── Card body ──────────────────────────────────────────────────────────
         if (isOffline)
