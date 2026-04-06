@@ -10,7 +10,7 @@ See who's spinning in Eorzea right now — and teleport there without ever leavi
 
 - **Live DJs** — See every DJ currently streaming from an in-game venue, including their name, stream viewer count, data center, world, venue name, and housing address.
 - **Live Venues** — Browse the same data organized by venue instead of by DJ.
-- **Track DJs & Venues** — Star any DJ or venue to save them. You'll see at a glance whether they're live or offline, and your saved list persists between sessions.
+- **Track DJs & Venues** — Click the ★ star next to any DJ or venue name to track them. You'll see at a glance whether they're live or offline, and your saved list persists between sessions.
 - **In-game notifications** — Get a Dalamud toast notification the moment a DJ or venue you've tracked goes live.
 - **One-click teleport** — If you have the [Lifestream](https://github.com/NightmareXIV/Lifestream) plugin installed, you can teleport directly to any venue's housing address with a single button.
 - **Lifestream address book** — Save a venue's address to Lifestream's address book under a "Rolladeck addresses" folder so you can revisit it later.
@@ -26,7 +26,7 @@ XIV Rolladeck is distributed as a custom Dalamud repository. Updates are deliver
 1. Open the Dalamud settings (`/xlsettings`) and go to **Experimental**.
 2. Add the following custom repository URL:
    ```
-   https://raw.githubusercontent.com/Yodhrin13/XIVRolladeck/master/repo.json
+   https://plugin.xivrolladeck.com/repo.json
    ```
 3. Click **Save & Close**, then open the plugin installer (`/xlplugins`), search for **XIVRolladeck**, and install it.
 
@@ -47,13 +47,11 @@ Type `/rolladeck` in chat to open the main window. You can also open it from the
 
 ### DJ & Venue Cards
 
-Each card has a row of action buttons:
+Each card has a **★ star toggle** next to the name to track or untrack, plus a row of action buttons:
 
-- **Copy Address** — Copies the housing address to your clipboard.
+- **Save Address** — Saves the housing address to Lifestream's address book under a "Rolladeck addresses" folder *(requires Lifestream plugin)*.
 - **Go to Venue** — Teleports you to the venue using Lifestream *(requires Lifestream plugin)*.
 - **Open Stream** — Opens the DJ's stream. By default this uses the Rolladeck watch page (`xivrolladeck.com/?watch=username`); you can switch to direct Twitch links in settings.
-- **Track / Untrack** — Adds or removes the DJ or venue from your saved list.
-- **Save to Address Book** — Adds the venue to Lifestream's address book under a "Rolladeck addresses" folder *(requires Lifestream plugin)*.
 
 ---
 
