@@ -14,10 +14,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          # Fetch full history so we can push the repo.json commit back
-          fetch-depth: 0
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -63,28 +59,54 @@ jobs:
           fi
           echo "Found: $ZIP"
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          files: bin/x64/Release/XIVRolladeck/latest.zip
-          generate_release_notes: true
-
-      - name: Update repo.json
+      # Upload the release zip to the public dist repo (XIVRolladeck/XIVRolladeckPlugin).
+      # DIST_TOKEN: PAT with contents:write on XIVRolladeck/XIVRolladeckPlugin
+      - name: Create release on dist repo
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            bin/x64/Release/XIVRolladeck/latest.zip \
+            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --title "${{ github.ref_name }}" \
+            --generate-notes
+
+      # Update repo.json in the public dist repo (XIVRolladeck/XIVRolladeckPlugin) with the new version.
+      # Uses the same DIST_TOKEN — no second secret needed.
+      - name: Update repo.json in dist repo
+        shell: bash
+        env:
+          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.assembly }}"
           TIMESTAMP=$(date +%s)
+
           jq --arg v "$VERSION" --argjson t "$TIMESTAMP" \
             '.[0].AssemblyVersion = $v | .[0].LastUpdate = $t' \
-            repo.json > repo.tmp.json && mv repo.tmp.json repo.json
+            repo.json > updated-repo.json
 
-      - name: Commit repo.json
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add repo.json
-          git commit -m "chore: bump repo.json to ${{ steps.version.outputs.tag }}"
-          git push origin HEAD:master
+          FILE_SHA=$(curl -s \
+            -H "Authorization: token $DIST_TOKEN" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
+            | jq -r '.sha')
+
+          if [ -z "$FILE_SHA" ] || [ "$FILE_SHA" = "null" ]; then
+            echo "ERROR: Could not get repo.json SHA from dist repo."
+            echo "Ensure repo.json exists in XIVRolladeck/XIVRolladeckPlugin and DIST_TOKEN has contents:write."
+            exit 1
+          fi
+
+          CONTENT=$(base64 -w 0 updated-repo.json 2>/dev/null || base64 updated-repo.json)
+
+          curl -s -X PUT \
+            -H "Authorization: token $DIST_TOKEN" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
+            -d "{
+              \"message\": \"chore: bump to ${{ steps.version.outputs.tag }}\",
+              \"content\": \"$CONTENT\",
+              \"sha\": \"$FILE_SHA\"
+            }"
+
+          echo "repo.json updated in XIVRolladeck/XIVRolladeckPlugin."

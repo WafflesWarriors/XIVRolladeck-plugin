@@ -1,5 +1,6 @@
 ﻿using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
+using Dalamud.Interface.Textures;
 using Dalamud.Interface.Windowing;
 using Dalamud.Plugin.Services;
 using System;
@@ -19,6 +20,7 @@ public class MainWindow : Window, IDisposable
     private readonly VenueCard _venueCard;
     private readonly Plugin _plugin;
     private readonly Configuration _config;
+    private readonly IPCLifestream _lifestream;
 
     public MainWindow(RefreshController refresh, FavoritesManager favorites, Configuration config, Plugin plugin,
                       IPluginLog log, IPCLifestream lifestream, INotificationManager notifications, ImageCacheService images)
@@ -29,12 +31,20 @@ public class MainWindow : Window, IDisposable
         _favorites = favorites;
         _config = config;
         _plugin = plugin;
+        _lifestream = lifestream;
 
         _djCard = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
         _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
 
         Size = new Vector2(380, 300);
         SizeCondition = ImGuiCond.FirstUseEver;
+
+        TitleBarButtons.Add(new TitleBarButton
+        {
+            Icon        = FontAwesomeIcon.Cog,
+            Click       = _ => _plugin.OpenConfigUi(),
+            ShowTooltip = () => ImGui.SetTooltip("Configuration")
+        });
     }
 
     public void Dispose()
@@ -50,58 +60,77 @@ public class MainWindow : Window, IDisposable
         DrawContent();
     }
 
+    private const string LogoKey = "__rolladeck_logo__";
+    private const string LogoUrl = "https://xivrolladeck.com/images/XIVRolladeckLogo.png";
+
     private void DrawHeader()
     {
-        ImGui.Text("XIV Rolladeck");
-        ImGui.SameLine();
+        const float iconAreaWidth    = 70f;
+        const float spacing          = 6f;
+        const float clearButtonWidth = 22f;
+        const float addrBookWidth    = 30f;
+        const float rightPad         = 3f;
 
-        // Calculate layout
-        float buttonWidth = 70f;            // width of Refresh and Config buttons
-        float spacing = 6f;                 // spacing between elements
-        float clearButtonWidth = 22f;       // width of the "X" clear button
-        float iconWidth = 20f;              // width of the magnifying glass icon
-        float totalRightWidth = (buttonWidth * 3) + (spacing * 2);
+        // Logo size = title line height + item spacing + search bar (frame) height
+        float logoSize = ImGui.GetTextLineHeight() * 1.15f
+                       + ImGui.GetStyle().ItemSpacing.Y
+                       + ImGui.GetFrameHeight();
 
-        // Compute search bar width
-        float searchBarWidth =
-            ImGui.GetWindowWidth()
-            - totalRightWidth
-            - iconWidth
-            - clearButtonWidth
-            - (spacing * 6)
-            - 10f; // extra padding to prevent layout issues
+        // ── Logo (left, spans 2 rows) ────────────────────────────────────────
+        Plugin.Images.QueueLoad(LogoUrl, LogoKey);
+        var logoTex = Plugin.Images.GetCached(LogoKey);
+        if (logoTex is ISharedImmediateTexture shared)
+        {
+            var wrap = shared.GetWrapOrEmpty();
+            if (wrap != null)
+            {
+                var pos      = ImGui.GetCursorScreenPos();
+                var drawList = ImGui.GetWindowDrawList();
+                drawList.AddImageRounded(
+                    wrap.Handle, pos, new Vector2(pos.X + logoSize, pos.Y + logoSize),
+                    new Vector2(0, 0), new Vector2(1, 1),
+                    ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), 4f);
+            }
+        }
+        ImGui.Dummy(new Vector2(logoSize, logoSize));
+        ImGui.SameLine(0, 8f);
 
+        // Capture layout metrics BEFORE BeginGroup — values drift inside groups
+        float contentRight   = ImGui.GetContentRegionMax().X;
+        float groupStartX    = ImGui.GetCursorPosX();
+        float buttonAnchorX  = contentRight - iconAreaWidth - spacing - addrBookWidth - rightPad;
+        float searchBarWidth = buttonAnchorX - groupStartX - clearButtonWidth - (spacing * 2);
 
-        // Search bar
+        // ── Right group: Title (line 1) + Search row (line 2) ───────────────
+        ImGui.BeginGroup();
+
+        ImGui.SetWindowFontScale(1.15f);
+        ImGui.TextColored(new Vector4(1f, 0.42f, 0.55f, 1f), "XIV ROLLADECK");
+        ImGui.SetWindowFontScale(1.0f);
+
         ImGui.PushItemWidth(searchBarWidth);
-
         string search = _config.SearchTerm ?? "";
-        bool changed = ImGui.InputText("##SearchBar", ref search, 100);
-        if (changed)
+        if (ImGui.InputText("##SearchBar", ref search, 100))
         {
             _config.SearchTerm = search;
             _plugin.SaveConfig();
             _plugin.RefreshNow();
         }
 
-        // Draw placeholder text when empty and not focused
         if (string.IsNullOrEmpty(search) && !ImGui.IsItemActive())
         {
             var pos = ImGui.GetItemRectMin();
-            ImGui.SetCursorScreenPos(new System.Numerics.Vector2(pos.X + 4, pos.Y + 2));
-            ImGui.PushStyleColor(ImGuiCol.Text, new System.Numerics.Vector4(1f, 1f, 1f, 0.35f));
+            ImGui.SetCursorScreenPos(new Vector2(pos.X + 4, pos.Y + 2));
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 1f, 1f, 0.35f));
             ImGui.TextUnformatted("Search DJs or Venues…");
             ImGui.PopStyleColor();
         }
 
-        //ImGui.PopItemWidth();
-        ImGui.SameLine();
-        ImGui.SetCursorPosX(ImGui.GetCursorPosX() - 2f);
+        ImGui.SameLine(0, 2f);
 
-        // Clear search button (only visible when text exists)
         if (!string.IsNullOrEmpty(_config.SearchTerm))
         {
-            if (ImGui.Button("X", new System.Numerics.Vector2(clearButtonWidth, 0)))
+            if (ImGui.Button("X", new Vector2(clearButtonWidth, 0)))
             {
                 _config.SearchTerm = "";
                 _plugin.SaveConfig();
@@ -110,19 +139,28 @@ public class MainWindow : Window, IDisposable
         }
         else
         {
-            // Keep layout aligned even when clear button is hidden
-            ImGui.Dummy(new System.Numerics.Vector2(clearButtonWidth, 0));
+            ImGui.Dummy(new Vector2(clearButtonWidth, 0));
         }
 
-        ImGui.SameLine(ImGui.GetWindowWidth() - (buttonWidth * 2) - spacing);
+        ImGui.SameLine(buttonAnchorX);
 
-        if (ImGui.Button("Refresh"))
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{FontAwesomeIcon.Sync.ToIconString()}##refresh"))
             _refresh.ForceRefresh();
+        ImGui.PopFont();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Refresh");
 
-        ImGui.SameLine();
+        ImGui.SameLine(0, spacing);
 
-        if (ImGui.Button("Config"))
-            _plugin.OpenConfigUi();
+        ImGui.PushFont(UiBuilder.IconFont);
+        if (ImGui.Button($"{FontAwesomeIcon.AddressBook.ToIconString()}##openAddressBook"))
+            _lifestream.TryOpenAddressBook();
+        ImGui.PopFont();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Open Address Book");
+
+        ImGui.EndGroup();
     }
 
     private void DrawStatus()
@@ -167,13 +205,6 @@ public class MainWindow : Window, IDisposable
                 DrawSavedVenuesTab();
                 ImGui.EndTabItem();
             }
-
-            if (ImGui.BeginTabItem("Debug"))
-            {
-                DrawDebugTab();
-                ImGui.EndTabItem();
-            }
-
 
             ImGui.EndTabBar();
         }
@@ -230,40 +261,32 @@ public class MainWindow : Window, IDisposable
         var liveKeys = Livedjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var offlineDjs = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
 
-        //--- DEBUG ---
-        ImGui.Text($"[DEBUG] LiveTracked: {Livedjs.Count}, Cached: {allTracked.Count}, Offline: {offlineDjs.Count}");
-        ImGui.Spacing();
-        //--- END DEBUG ---
-
-        if (Livedjs.Count == 0)
-        {
-            DrawEmptyState("No saved DJs are live right now");
-        }
+        // ~1.5 card heights (banner ~105 + body ~175 = 280 * 1.5 ≈ 420)
+        const float offlineChildH  = 420f;
+        // offline child + section header (~55px) reserve for negative-height live child
+        const float offlineReserve = 475f;
 
         if (Livedjs.Count > 0)
         {
             DrawSectionHeader($"Saved Live DJs — {Livedjs.Count}", FontAwesomeIcon.Music);
 
-            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, 350), true);
-
+            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, -offlineReserve), true);
             foreach (var dj in Livedjs)
                 _djCard.DrawTracked(dj, isOffline: false);
-
             ImGui.EndChild();
+        }
+        else
+        {
+            DrawEmptyState("No saved DJs are live right now");
         }
 
         DrawSectionHeader($"Offline Saved DJs — {offlineDjs.Count}", FontAwesomeIcon.Music);
 
-        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, 0), true);
-
+        float offlineH = Livedjs.Count > 0 ? offlineChildH : 0f;
+        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, offlineH), true);
         foreach (var dj in offlineDjs)
-        {
-
             _djCard.DrawTracked(dj, isOffline: true);
-
-        }
         ImGui.EndChild();
-
     }
 
     private void DrawSavedVenuesTab()
@@ -273,38 +296,29 @@ public class MainWindow : Window, IDisposable
         var liveKeys = liveVenues.Select(v => _favorites.GetVenueKey(v)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var offlineVenues = allTracked.Where(t => !liveKeys.Contains(_favorites.GetVenueKey(t))).ToList();
 
-        //--- DEBUG ---
-        ImGui.Text($"[DEBUG] LiveTracked: {liveVenues.Count}, Cached: {allTracked.Count}, Offline: {offlineVenues.Count}");
-        ImGui.Spacing();
-        //--- END DEBUG ---
-
-        if (liveVenues.Count == 0)
-        {
-            DrawEmptyState("No saved venues are live right now");
-        }
+        const float offlineChildH  = 420f;
+        const float offlineReserve = 475f;
 
         if (liveVenues.Count > 0)
         {
             DrawSectionHeader($"Saved Live Venues — {liveVenues.Count}", FontAwesomeIcon.Home);
 
-            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, 350), true);
-
+            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, -offlineReserve), true);
             foreach (var venue in liveVenues)
                 _venueCard.DrawTracked(venue, isOffline: false);
-
             ImGui.EndChild();
+        }
+        else
+        {
+            DrawEmptyState("No saved venues are live right now");
         }
 
         DrawSectionHeader($"Offline Saved Venues — {offlineVenues.Count}", FontAwesomeIcon.Clock);
 
-        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, 0), true);
-
+        float offlineH = liveVenues.Count > 0 ? offlineChildH : 0f;
+        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, offlineH), true);
         foreach (var venue in offlineVenues)
-        {
-
             _venueCard.DrawTracked(venue, isOffline: true);
-
-        }
         ImGui.EndChild();
     }
 
@@ -344,122 +358,5 @@ public class MainWindow : Window, IDisposable
         ImGui.Spacing();
     }
 
-
-    private void DrawDebugTab()
-    {
-        ImGui.Text($"SavedDjCache Count: {_favorites.SavedDjCache.Count}");
-        ImGui.Text($"SavedVenueCache Count: {_favorites.SavedVenueCache.Count}");
-
-        if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
-        {
-            _favorites.Config.SavedDjCache.Clear();
-            _favorites.Config.SavedVenueCache.Clear();
-
-            _favorites.Config.TrackedDjs.Clear();
-            _favorites.Config.TrackedVenues.Clear();
-
-            _favorites.Config.Save();
-        }
-
-        ImGui.SameLine();
-        ImGui.TextDisabled("This clears EVERYTHING — tracked keys + offline cache");
-        //
-        // TRACKED DJ KEYS
-        //
-        ImGui.Text("Tracked DJ Keys");
-        ImGui.Separator();
-
-        var djKeys = _favorites.GetTrackedDjKeys();
-        if (djKeys.Count == 0)
-        {
-            ImGui.TextDisabled("No tracked DJs");
-        }
-        else
-        {
-            foreach (var key in djKeys)
-                ImGui.TextUnformatted(key);
-        }
-
-        ImGui.Spacing();
-        ImGui.Spacing();
-
-        //
-        // TRACKED VENUE KEYS
-        //
-        ImGui.Text("Tracked Venue Keys");
-        ImGui.Separator();
-
-        var venueKeys = _favorites.GetTrackedVenueKeys();
-        if (venueKeys.Count == 0)
-        {
-            ImGui.TextDisabled("No tracked venues");
-        }
-        else
-        {
-            foreach (var key in venueKeys)
-                ImGui.TextUnformatted(key);
-        }
-
-        ImGui.Spacing();
-        ImGui.Spacing();
-
-        //
-        // RESOLVED TRACKED DJs
-        //
-        ImGui.Text("Resolved Tracked DJs (from CurrentDJs)");
-        ImGui.Separator();
-
-        var resolvedDjs = _favorites.GetTrackedDjs(_refresh.CurrentDJs);
-        if (resolvedDjs.Count == 0)
-        {
-            ImGui.TextDisabled("No matches in current DJ list");
-        }
-        else
-        {
-            foreach (var dj in resolvedDjs)
-                ImGui.TextUnformatted($"{dj.DjName} — {dj.TwitchUrl}");
-        }
-
-        ImGui.Spacing();
-        ImGui.Spacing();
-
-        //
-        // RESOLVED TRACKED VENUES
-        //
-        ImGui.Text("Resolved Tracked Venues (from CurrentVenues)");
-        ImGui.Separator();
-
-        var resolvedVenues = _favorites.GetTrackedVenues(_refresh.CurrentVenues);
-        if (resolvedVenues.Count == 0)
-        {
-            ImGui.TextDisabled("No matches in current venue list");
-        }
-        else
-        {
-            foreach (var venue in resolvedVenues)
-                ImGui.TextUnformatted($"{venue.Name} — {venue.RawAddress}");
-        }
-
-        ImGui.Separator();
-        ImGui.Text("=== Venue Matching Test ===");
-        ImGui.Spacing();
-
-        foreach (var dj in _refresh.CurrentDJs)
-        {
-            bool isSavedVenue = _favorites.IsVenueTrackedForDj(dj);
-
-            ImGui.TextColored(
-                isSavedVenue ? new Vector4(0.7f, 0.4f, 1f, 1f) : new Vector4(1f, 1f, 1f, 1f),
-                $"{dj.DjName} → {dj.VenueName ?? "(no venue)"}"
-            );
-
-            if (isSavedVenue)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(new Vector4(0.7f, 0.4f, 1f, 1f), " (MATCHED)");
-            }
-        }
-
-    }
 
 }

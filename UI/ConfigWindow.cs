@@ -16,13 +16,18 @@ namespace XIVRolladeck.UI
         private readonly Configuration _config;
         private readonly Plugin _plugin;
         private readonly NotificationManager _notifications;
+        private readonly FavoritesManager _favorites;
+        private readonly RefreshController _refresh;
 
-        public ConfigWindow(Plugin plugin, Configuration config, NotificationManager notifications)
+        public ConfigWindow(Plugin plugin, Configuration config, NotificationManager notifications,
+                            FavoritesManager favorites, RefreshController refresh)
             : base("XIV Rolladeck Configuration", ImGuiWindowFlags.NoCollapse)
         {
             _plugin = plugin;
             _config = config;
             _notifications = notifications;
+            _favorites = favorites;
+            _refresh = refresh;
 
             SizeConstraints = new WindowSizeConstraints
             {
@@ -33,8 +38,6 @@ namespace XIVRolladeck.UI
 
         public override void Draw()
         {
-            // Debug marker
-            ImGui.Text("CONFIG WINDOW VERSION X");
 
             // Show viewer count
             var showViewerCount = _config.ShowViewerCount;
@@ -203,7 +206,42 @@ namespace XIVRolladeck.UI
                 _notifications.DebugSimulateVenueLive();
             }
 
+            ImGui.Spacing();
+            ImGui.Text($"SavedDjCache: {_favorites.SavedDjCache.Count}  |  SavedVenueCache: {_favorites.SavedVenueCache.Count}");
+            ImGui.Spacing();
 
+            if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
+            {
+                _favorites.Config.SavedDjCache.Clear();
+                _favorites.Config.SavedVenueCache.Clear();
+                _favorites.Config.TrackedDjs.Clear();
+                _favorites.Config.TrackedVenues.Clear();
+                _favorites.Config.Save();
+            }
+            ImGui.SameLine();
+            ImGui.TextDisabled("Clears tracked keys + offline cache");
+
+            ImGui.Separator();
+            ImGui.Text("Tracked DJ Keys");
+            var djKeys = _favorites.GetTrackedDjKeys();
+            if (djKeys.Count == 0) ImGui.TextDisabled("None");
+            else foreach (var key in djKeys) ImGui.TextUnformatted(key);
+
+            ImGui.Spacing();
+            ImGui.Text("Tracked Venue Keys");
+            var venueKeys = _favorites.GetTrackedVenueKeys();
+            if (venueKeys.Count == 0) ImGui.TextDisabled("None");
+            else foreach (var key in venueKeys) ImGui.TextUnformatted(key);
+
+            ImGui.Separator();
+            ImGui.Text("Venue Matching (vs live DJs)");
+            foreach (var dj in _refresh.CurrentDJs)
+            {
+                bool matched = _favorites.IsVenueTrackedForDj(dj);
+                ImGui.TextColored(
+                    matched ? new Vector4(0.7f, 0.4f, 1f, 1f) : new Vector4(1f, 1f, 1f, 0.6f),
+                    $"{dj.DjName} → {dj.VenueName ?? "(no venue)"}{(matched ? "  (MATCHED)" : "")}");
+            }
         }
     }
 }

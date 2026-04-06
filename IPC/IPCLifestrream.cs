@@ -1,4 +1,5 @@
-﻿using Dalamud.Plugin;
+﻿using Dalamud.Interface.Windowing;
+using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Services;
 using System;
@@ -71,6 +72,78 @@ public sealed class IPCLifestream
     }
 
     public bool TryGoToVenue(string? lifestreamArguments) => TryExecuteCommand(lifestreamArguments);
+
+    public void TryOpenAddressBook()
+    {
+        // Strategy 1: call Lifestream's own registered command handler directly
+        foreach (var cmd in new[] { "/lifestream", "/ls", "/li" })
+        {
+            if (Plugin.CommandManager.Commands.TryGetValue(cmd, out var info))
+            {
+                try
+                {
+                    info.Handler(cmd, "");
+                    _log.Debug($"Opened Lifestream via command: {cmd}");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    _log.Debug($"Command {cmd} handler threw: {ex.Message}");
+                }
+            }
+        }
+
+        // Strategy 2: scan all instance fields on the plugin for a WindowSystem by type
+        try
+        {
+            var plugin = _instance.InvokeFunc();
+            if (plugin == null) return;
+
+            var pluginType = plugin.GetType();
+
+            WindowSystem? ws = pluginType
+                .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Select(f => { try { return f.GetValue(plugin) as WindowSystem; } catch { return null; } })
+                .FirstOrDefault(v => v != null);
+
+            // Also check static fields and the Service type
+            if (ws == null)
+            {
+                var allTypes = new[] { pluginType }
+                    .Concat(pluginType.Assembly.GetTypes().Where(t => t.Name is "Service" or "Plugin" or "P"));
+                foreach (var t in allTypes)
+                {
+                    ws = t.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Select(f => { try { return f.GetValue(null) as WindowSystem; } catch { return null; } })
+                        .FirstOrDefault(v => v != null);
+                    if (ws != null) break;
+                }
+            }
+
+            if (ws == null)
+            {
+                _log.Warning("TryOpenAddressBook: could not locate Lifestream WindowSystem");
+                return;
+            }
+
+            var target = ws.Windows.FirstOrDefault(w =>
+                w.WindowName.Contains("Lifestream", StringComparison.OrdinalIgnoreCase))
+                ?? ws.Windows.FirstOrDefault();
+
+            if (target == null)
+            {
+                _log.Warning($"TryOpenAddressBook: WindowSystem found but has no windows");
+                return;
+            }
+
+            target.IsOpen = true;
+            _log.Debug($"Opened Lifestream window: {target.WindowName}");
+        }
+        catch (Exception ex)
+        {
+            _log.Warning($"TryOpenAddressBook fallback failed: {ex.Message}");
+        }
+    }
 
     public bool TryBuildAddressBookEntry(string world, string city, string ward, string plotOrApartment, bool isApartment, bool isSubdivision, string? venueName, out (string Name, int World, int City, int Ward, int PropertyType, int Plot, int Apartment, bool ApartmentSubdivision, bool AliasEnabled, string Alias)? entry)
     {
