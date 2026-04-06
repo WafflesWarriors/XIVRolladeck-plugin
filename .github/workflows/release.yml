@@ -14,10 +14,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          # Fetch full history so we can push the repo.json commit back
-          fetch-depth: 0
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -63,28 +59,55 @@ jobs:
           fi
           echo "Found: $ZIP"
 
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ${{ github.ref_name }}
-          files: bin/x64/Release/XIVRolladeck/latest.zip
-          generate_release_notes: true
-
-      - name: Update repo.json
+      # Upload the release zip to the public dist repo (XIVRolladeck/XIVRolladeckPlugin).
+      # DIST_TOKEN: PAT with contents:write on XIVRolladeck/XIVRolladeckPlugin
+      - name: Create release on dist repo
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            bin/x64/Release/XIVRolladeck/latest.zip \
+            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --title "${{ github.ref_name }}" \
+            --generate-notes
+
+      # Update plugin/repo.json in the web app repo (eggoless/xiv-rolladeck) via GitHub API.
+      # This triggers a Netlify redeploy, publishing the new version at xivrolladeck.com/plugin/repo.json.
+      # WEBUI_TOKEN: PAT with contents:write on eggoless/xiv-rolladeck and XIVRolladeck/XIVRolladeckPlugin
+      - name: Update plugin/repo.json in web app repo
+        shell: bash
+        env:
+          WEBUI_TOKEN: ${{ secrets.WEBUI_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.assembly }}"
           TIMESTAMP=$(date +%s)
+
           jq --arg v "$VERSION" --argjson t "$TIMESTAMP" \
             '.[0].AssemblyVersion = $v | .[0].LastUpdate = $t' \
-            repo.json > repo.tmp.json && mv repo.tmp.json repo.json
+            repo.json > updated-repo.json
 
-      - name: Commit repo.json
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add repo.json
-          git commit -m "chore: bump repo.json to ${{ steps.version.outputs.tag }}"
-          git push origin HEAD:master
+          FILE_SHA=$(curl -s \
+            -H "Authorization: token $WEBUI_TOKEN" \
+            "https://api.github.com/repos/eggoless/xiv-rolladeck/contents/plugin/repo.json" \
+            | jq -r '.sha')
+
+          if [ -z "$FILE_SHA" ] || [ "$FILE_SHA" = "null" ]; then
+            echo "ERROR: Could not get plugin/repo.json SHA from web app repo."
+            echo "Ensure the file exists and WEBUI_TOKEN has contents:write access."
+            exit 1
+          fi
+
+          CONTENT=$(base64 -w 0 updated-repo.json 2>/dev/null || base64 updated-repo.json)
+
+          curl -s -X PUT \
+            -H "Authorization: token $WEBUI_TOKEN" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/eggoless/xiv-rolladeck/contents/plugin/repo.json" \
+            -d "{
+              \"message\": \"chore: bump plugin to ${{ steps.version.outputs.tag }}\",
+              \"content\": \"$CONTENT\",
+              \"sha\": \"$FILE_SHA\"
+            }"
+
+          echo "plugin/repo.json updated — Netlify will redeploy."
