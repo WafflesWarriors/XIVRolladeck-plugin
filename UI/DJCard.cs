@@ -95,8 +95,8 @@ public class DJCard : BaseCard
         ImGui.SameLine(0, 8f);
     }
 
-    public void Draw(LiveDJ dj)                           => DrawInternal(dj, true,  false, false);
-    public void DrawTracked(LiveDJ dj, bool isOffline = false) => DrawInternal(dj, false, isOffline, true);
+    public void Draw(LiveDJ dj)                           => DrawInternal(dj, true, false, false);
+    public void DrawTracked(LiveDJ dj, bool isOffline = false) => DrawInternal(dj, true,  isOffline, true);
 
     private void DrawInternal(LiveDJ dj, bool showFullActions, bool isOffline, bool isSavedTab)
     {
@@ -126,37 +126,56 @@ public class DJCard : BaseCard
         var cardId = $"djcard_{dj.DjName}_{dj.Address}";
         BeginCard(cardId, isLive, isOffline);
 
-        // Avatar + name on the same line
+        // Avatar + [name ★ / viewers] header
         DrawAvatar(dj.AvatarSmall, avatarKey, isLive, isSaved, isSavedVenue, isSavedTab);
 
+        ImGui.BeginGroup();
+
+        // Line 1: name + star
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
         ImGui.SetWindowFontScale(1.0f);
 
+        ImGui.SameLine();
+        var starColor = isSaved
+            ? new Vector4(1f, 0.85f, 0.2f, 1f)
+            : new Vector4(1f, 1f, 1f, 0.25f);
+        ImGui.PushFont(UiBuilder.IconFont);
+        ImGui.PushStyleColor(ImGuiCol.Text, starColor);
+        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.08f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 0.4f, 0.15f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2f, 0f));
+        if (ImGui.SmallButton($"{FontAwesomeIcon.Star.ToIconString()}##track_{dj.DjName}"))
+            _favorites.ToggleDj(dj);
+        bool starHovered = ImGui.IsItemHovered();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(4);
+        ImGui.PopFont();
+        if (starHovered)
+            ImGui.SetTooltip(isSaved ? "Untrack this DJ from your Favourites" : "Track this DJ in your Favourites");
+
+        // Line 2: viewer count or offline status
         if (isOffline)
             ImGui.TextColored(new Vector4(1f, 0.1f, 0.1f, 1f), "● Offline");
+        else if (_config.ShowViewerCount && dj.ViewerCount > 0)
+            ImGui.TextDisabled($"{dj.ViewerCount} viewers");
 
-        if (isSaved)
-        {
-            ImGui.SameLine();
-            ImGui.PushFont(UiBuilder.IconFont);
-            ImGui.TextColored(new Vector4(1f, 0.85f, 0.2f, 1f), FontAwesomeIcon.Star.ToIconString());
-            ImGui.PopFont();
-        }
+        ImGui.EndGroup();
 
         ImGui.Indent(BaseCard.CardPadLeft);
-
-        if (_config.ShowViewerCount && dj.ViewerCount > 0)
-            ImGui.TextDisabled($"{dj.ViewerCount} viewers");
 
         if (!string.IsNullOrEmpty(dj.DataCenter) && !string.IsNullOrEmpty(dj.World))
             ImGui.TextDisabled($"DC: {dj.DataCenter} | {dj.World}");
 
-        if (!string.IsNullOrEmpty(dj.VenueName))
-            ImGui.TextDisabled($"Venue: {dj.VenueName}");
-
         if (!string.IsNullOrEmpty(dj.Address))
             ImGui.TextDisabled($"Address: {dj.Address}");
+
+        // Always render venue row — empty spacing reserves height so buttons align in 2-col layout
+        if (!string.IsNullOrEmpty(dj.VenueName))
+            ImGui.TextDisabled($"Venue: {dj.VenueName}");
+        else
+            ImGui.Spacing();
 
         // ── Action bar ─────────────────────────────────────────────────────────
         if (isOffline)
@@ -170,13 +189,11 @@ public class DJCard : BaseCard
                         Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
                             ? $"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}"
                             : $"https://www.twitch.tv/{u}");
-                }),
-                (FontAwesomeIcon.Star, "Untrack DJ", () => _favorites.ToggleDj(dj))
+                })
             );
         }
         else if (showFullActions)
         {
-            var tracked = _favorites.IsTracked(dj) ? "Untrack DJ" : "Track DJ";
             DrawActionBar($"dj_{dj.DjName}_{dj.Address}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                     ImGui.SetClipboardText(dj.Address ?? string.Empty)),
@@ -193,8 +210,7 @@ public class DJCard : BaseCard
                         ? $"https://xivrolladeck.com/?watch={u}"
                         : $"https://www.twitch.tv/{u}");
                 }),
-                (FontAwesomeIcon.Star, tracked, () => _favorites.ToggleDj(dj)),
-                (FontAwesomeIcon.AddressBook, "Save", () =>
+                (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
                     if (!CheckEntryData(dj)) return;
                     if (!_lifestream.TryAddAddressBookEntry(

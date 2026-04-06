@@ -31,10 +31,10 @@ public class VenueCard : BaseCard
         _images        = images;
     }
 
-    public void Draw(Venue venue)                                  => DrawInternal(venue, true);
-    public void DrawTracked(Venue venue, bool isOffline = false)   => DrawInternal(venue, false, isOffline);
+    public void Draw(Venue venue)                                  => DrawInternal(venue, true,  false, false);
+    public void DrawTracked(Venue venue, bool isOffline = false)   => DrawInternal(venue, true,  isOffline, true);
 
-    private void DrawLogo(string? url, string key, bool isLive)
+    private void DrawLogo(string? url, string key, bool isLive, bool isSaved, bool isSavedTab)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
 
@@ -42,13 +42,13 @@ public class VenueCard : BaseCard
         if (tex is ISharedImmediateTexture shared)
         {
             var wrap = shared.GetWrapOrEmpty();
-            if (wrap != null) DrawSquareImage(wrap.Handle, 42f, isLive);
+            if (wrap != null) DrawSquareImage(wrap.Handle, 42f, isLive, isSaved, isSavedTab);
             return;
         }
         _images.QueueLoad(url, key);
     }
 
-    private void DrawSquareImage(ImTextureID texture, float size, bool isLive)
+    private void DrawSquareImage(ImTextureID texture, float size, bool isLive, bool isSaved, bool isSavedTab)
     {
         var pos      = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
@@ -71,19 +71,22 @@ public class VenueCard : BaseCard
         {
             float pulse = (float)(0.5 + 0.5 * Math.Sin(ImGui.GetTime() * 3.0));
             borderThickness = 2f + pulse * 1f;
-            borderColor = ImGui.GetColorU32(new Vector4(
-                0.75f + pulse * 0.15f, 0.2f + pulse * 0.1f, 1.0f, 0.7f + pulse * 0.3f));
+            if      (isSavedTab) borderColor = ImGui.GetColorU32(new Vector4(0.9f + pulse*0.1f, 0.2f + pulse*0.2f, 0.2f + pulse*0.2f, 0.6f + pulse*0.3f)); // red
+            else if (isSaved)    borderColor = ImGui.GetColorU32(new Vector4(1.0f, 0.9f + pulse*0.1f, 0.2f, 0.7f + pulse*0.3f));                             // gold
+            // else: static white border — not saved, not in saved tab
         }
 
         drawList.AddRect(pos, new Vector2(pos.X + size, pos.Y + size),
             borderColor, rounding, ImDrawFlags.None, borderThickness);
 
-        ImGui.SetCursorScreenPos(new Vector2(pos.X + size + 8f, pos.Y + size / 2f - 8f));
+        ImGui.Dummy(new Vector2(size, size));
+        ImGui.SameLine(0, 8f);
     }
 
-    private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false)
+    private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false, bool isSavedTab = false)
     {
-        bool isLive = !isOffline;
+        bool isLive  = !isOffline;
+        bool isSaved = _favorites.IsTracked(venue);
 
         var logoKey   = $"venuelogo_{venue.Name}_{venue.VenueLogoUrl}";
         var bannerKey = $"venuebanner_{venue.Name}_{venue.VenueBannerUrl}";
@@ -97,24 +100,50 @@ public class VenueCard : BaseCard
         var bannerTex  = _images.GetCached(bannerKey);
         if (bannerTex == null)
             bannerTex = _images.GetFallbackBanner();
-        
+
         var bannerInfo = DrawBanner(bannerTex, isLive);
 
         // ── Card body ──────────────────────────────────────────────────────────
         var cardId = $"venuecard_{venue.Name}_{venue.RawAddress}";
         BeginCard(cardId, isLive, isOffline);
 
-        // Logo + name on the same line
-        DrawLogo(venue.VenueLogoUrl, logoKey, isLive);
+        // Logo + [name ★ / viewers] header
+        DrawLogo(venue.VenueLogoUrl, logoKey, isLive, isSaved, isSavedTab);
+        ImGui.BeginGroup();
 
+        // Line 1: name + star
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
         ImGui.SetWindowFontScale(1.0f);
 
-        ImGui.Indent(BaseCard.CardPadLeft);
+        ImGui.SameLine();
+        var starColor = isSaved
+            ? new Vector4(1f, 0.85f, 0.2f, 1f)
+            : new Vector4(1f, 1f, 1f, 0.25f);
+        ImGui.PushFont(UiBuilder.IconFont);
+        ImGui.PushStyleColor(ImGuiCol.Text, starColor);
+        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.08f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 0.4f, 0.15f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2f, 0f));
+        if (ImGui.SmallButton($"{FontAwesomeIcon.Star.ToIconString()}##track_{venue.Name}_{venue.RawAddress}"))
+            _favorites.ToggleVenue(venue);
+        bool starHovered = ImGui.IsItemHovered();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(4);
+        ImGui.PopFont();
+        if (starHovered)
+            ImGui.SetTooltip(isSaved ? "Untrack this Venue from your Favourites" : "Track this Venue in your Favourites");
 
+        // Line 2: viewer count or offline status
         if (isOffline)
             ImGui.TextColored(new Vector4(1f, 0.1f, 0.1f, 1f), "● Offline");
+        else if (_config.ShowViewerCount && venue.Dj?.ViewerCount > 0)
+            ImGui.TextDisabled($"{venue.Dj.ViewerCount} viewers");
+
+        ImGui.EndGroup();
+
+        ImGui.Indent(BaseCard.CardPadLeft);
 
         if (!string.IsNullOrEmpty(venue.DataCenter) || !string.IsNullOrEmpty(venue.World))
             ImGui.TextDisabled($"DC: {venue.DataCenter} | {venue.World}");
@@ -123,9 +152,6 @@ public class VenueCard : BaseCard
 
         if (!isOffline && venue.DjName != null)
             ImGui.Text($"DJ: {venue.DjName}");
-
-        if (!isOffline && _config.ShowViewerCount && venue.Dj?.ViewerCount > 0)
-            ImGui.TextDisabled($"{venue.Dj.ViewerCount} viewers");
 
         // ── Action bar ─────────────────────────────────────────────────────────
         if (isOffline)
@@ -136,13 +162,11 @@ public class VenueCard : BaseCard
                 {
                     Dalamud.Utility.Util.OpenLink(
                         $"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}");
-                }),
-                (FontAwesomeIcon.Star, "Untrack Venue", () => _favorites.ToggleVenue(venue))
+                })
             );
         }
         else if (showFullActions)
         {
-            var tracked = _favorites.IsTracked(venue) ? "Untrack Venue" : "Track Venue";
             DrawActionBar($"venue_{venue.DjName}_{venue.RawAddress}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                     ImGui.SetClipboardText(venue.RawAddress)),
@@ -151,7 +175,7 @@ public class VenueCard : BaseCard
                     if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
                     _lifestream.TryGoToVenue(venue.Dj.Lifestream);
                 }),
-                (FontAwesomeIcon.ExternalLinkAlt, "Open Stream", () =>
+                (FontAwesomeIcon.ExternalLinkAlt, "Watch DJ", () =>
                 {
                     var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
                     if (string.IsNullOrEmpty(u)) return;
@@ -159,12 +183,7 @@ public class VenueCard : BaseCard
                         ? $"https://xivrolladeck.com/?watch={u}"
                         : $"https://www.twitch.tv/{u}");
                 }),
-                (FontAwesomeIcon.Star, tracked, () =>
-                {
-                    _favorites.ToggleVenue(venue);
-                    _log.Info($"{tracked} clicked for {venue.Name}");
-                }),
-                (FontAwesomeIcon.AddressBook, "Save", () =>
+                (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
                     if (!CheckEntryData(venue)) return;
                     if (!_lifestream.TryAddAddressBookEntry(

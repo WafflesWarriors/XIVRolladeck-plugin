@@ -14,14 +14,13 @@ public abstract class BaseCard
     private static readonly Vector4 CardBorder     = new(0.28f, 0.24f, 0.38f, 1.00f);
     private static readonly Vector4 CardBorderLive = new(0.55f, 0.30f, 0.90f, 0.85f);
 
-    // Fixed card width — banner and card body always use this so the right
-    // border is never clipped regardless of window size. Chosen to comfortably
-    // fit the default window width with a small right margin.
-    private const float CardWidth   = 700f;
-    public const float CardPadLeft = 8f; // left inner padding (text away from border)
-    private const float CardPadBot  =  10f; // bottom inner padding
+    public const float CardPadLeft   = 8f;   // left inner padding
+    private const float CardPadRight  = 16f;  // right inner padding
+    private const float CardPadBot    = 10f;  // bottom inner padding
+    private const float MinCardWidth  = 390f; // never narrower than this (e.g. saved cards with few buttons)
 
     private Vector2 _cardStart;
+    private float   _cardWidth = 0f;   // 0 = not yet measured; DrawBanner falls back to content region width
     private bool    _cardIsLive;
     private bool    _cardIsOffline;
 
@@ -50,8 +49,14 @@ public abstract class BaseCard
         ImGui.EndGroup();
 
         var cardEnd = ImGui.GetItemRectMax();
+
+        // Measure content width, enforce minimum, cap at content region
+        float measured = cardEnd.X - _cardStart.X + CardPadRight;
+        float maxAllowed = ImGui.GetContentRegionMax().X - _cardStart.X + ImGui.GetWindowPos().X;
+        _cardWidth = Math.Min(Math.Max(measured, MinCardWidth), Math.Max(maxAllowed, measured));
+
         var p1 = new Vector2(_cardStart.X, _cardStart.Y);
-        var p2 = new Vector2(_cardStart.X + CardWidth, cardEnd.Y + 2f);
+        var p2 = new Vector2(_cardStart.X + _cardWidth, cardEnd.Y + 2f);
 
         var drawList = ImGui.GetWindowDrawList();
         drawList.ChannelsSetCurrent(0);
@@ -75,7 +80,8 @@ public abstract class BaseCard
     /// </summary>
     protected (Vector2 Origin, Vector2 Size)? DrawBanner(ISharedImmediateTexture? tex, bool isLive)
     {
-        float bannerHeight = MathF.Floor(CardWidth / 4f); // 4:1 ratio matching 800x200px spec
+        float bannerWidth  = _cardWidth > 0f ? _cardWidth : ImGui.GetContentRegionAvail().X;
+        float bannerHeight = MathF.Floor(bannerWidth / 3f); // 3:1 display height, bottom-crop of 2:1 image
         var   bannerPos    = ImGui.GetCursorScreenPos();
 
         if (tex != null)
@@ -84,7 +90,7 @@ public abstract class BaseCard
             if (wrap != null)
             {
                 var drawList  = ImGui.GetWindowDrawList();
-                var bannerEnd = new Vector2(bannerPos.X + CardWidth, bannerPos.Y + bannerHeight);
+                var bannerEnd = new Vector2(bannerPos.X + bannerWidth, bannerPos.Y + bannerHeight);
 
                 Vector4 tint = isLive
                     ? new Vector4(1f, 1f, 1f, 1f)
@@ -92,7 +98,7 @@ public abstract class BaseCard
 
                 drawList.AddImageRounded(
                     wrap.Handle, bannerPos, bannerEnd,
-                    new Vector2(0, 0), new Vector2(1, 1),
+                    new Vector2(0, 1f / 3f), new Vector2(1, 1),
                     ImGui.GetColorU32(tint), 4f);
 
                 // Two-layer gradient: subtle at top, heavier toward bottom for readability
@@ -104,7 +110,7 @@ public abstract class BaseCard
 
                 ImGui.SetCursorScreenPos(new Vector2(bannerPos.X, bannerPos.Y + bannerHeight));
 
-                return (bannerPos, new Vector2(CardWidth, bannerHeight));
+                return (bannerPos, new Vector2(bannerWidth, bannerHeight));
             }
         }
 

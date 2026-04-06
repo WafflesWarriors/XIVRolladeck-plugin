@@ -59,7 +59,7 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem.AddWindow(_mainWindow);
 
         // Config window
-        _configWindow = new ConfigWindow(this, Config, _notifications);
+        _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh);
         _windowSystem.AddWindow(_configWindow);
 
         // Command
