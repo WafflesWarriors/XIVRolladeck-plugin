@@ -72,13 +72,12 @@ jobs:
             --title "${{ github.ref_name }}" \
             --generate-notes
 
-      # Update plugin/repo.json in the web app repo (eggoless/xiv-rolladeck) via GitHub API.
-      # This triggers a Netlify redeploy, publishing the new version at xivrolladeck.com/plugin/repo.json.
-      # WEBUI_TOKEN: PAT with contents:write on eggoless/xiv-rolladeck and XIVRolladeck/XIVRolladeckPlugin
-      - name: Update plugin/repo.json in web app repo
+      # Update repo.json in the public dist repo (XIVRolladeck/XIVRolladeckPlugin) with the new version.
+      # Uses the same DIST_TOKEN — no second secret needed.
+      - name: Update repo.json in dist repo
         shell: bash
         env:
-          WEBUI_TOKEN: ${{ secrets.WEBUI_TOKEN }}
+          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.assembly }}"
           TIMESTAMP=$(date +%s)
@@ -88,26 +87,26 @@ jobs:
             repo.json > updated-repo.json
 
           FILE_SHA=$(curl -s \
-            -H "Authorization: token $WEBUI_TOKEN" \
-            "https://api.github.com/repos/eggoless/xiv-rolladeck/contents/plugin/repo.json" \
+            -H "Authorization: token $DIST_TOKEN" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
             | jq -r '.sha')
 
           if [ -z "$FILE_SHA" ] || [ "$FILE_SHA" = "null" ]; then
-            echo "ERROR: Could not get plugin/repo.json SHA from web app repo."
-            echo "Ensure the file exists and WEBUI_TOKEN has contents:write access."
+            echo "ERROR: Could not get repo.json SHA from dist repo."
+            echo "Ensure repo.json exists in XIVRolladeck/XIVRolladeckPlugin and DIST_TOKEN has contents:write."
             exit 1
           fi
 
           CONTENT=$(base64 -w 0 updated-repo.json 2>/dev/null || base64 updated-repo.json)
 
           curl -s -X PUT \
-            -H "Authorization: token $WEBUI_TOKEN" \
+            -H "Authorization: token $DIST_TOKEN" \
             -H "Content-Type: application/json" \
-            "https://api.github.com/repos/eggoless/xiv-rolladeck/contents/plugin/repo.json" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
             -d "{
-              \"message\": \"chore: bump plugin to ${{ steps.version.outputs.tag }}\",
+              \"message\": \"chore: bump to ${{ steps.version.outputs.tag }}\",
               \"content\": \"$CONTENT\",
               \"sha\": \"$FILE_SHA\"
             }"
 
-          echo "plugin/repo.json updated — Netlify will redeploy."
+          echo "repo.json updated in XIVRolladeck/XIVRolladeckPlugin."
