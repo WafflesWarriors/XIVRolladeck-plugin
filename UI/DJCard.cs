@@ -131,10 +131,13 @@ public class DJCard : BaseCard
 
         ImGui.BeginGroup();
 
-        // Line 1: name + star
+        // Line 1: name + star (clickable → Rolladeck profile)
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextUnformatted(dj.DjName);
         ImGui.SetWindowFontScale(1.0f);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile");
+        if (ImGui.IsItemClicked())
+            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}");
 
         ImGui.SameLine();
         var starColor = isSaved
@@ -177,6 +180,15 @@ public class DJCard : BaseCard
         else
             ImGui.Spacing();
 
+        if (!string.IsNullOrEmpty(dj.StreamTitle))
+        {
+            float maxWidth = ImGui.GetContentRegionAvail().X * 0.72f;
+            string display = TruncateWithEllipsis($"Title: {dj.StreamTitle}", maxWidth);
+            ImGui.TextDisabled(display);
+            if (display.EndsWith("...") && ImGui.IsItemHovered())
+                ImGui.SetTooltip(dj.StreamTitle);
+        }
+
         // ── Action bar ─────────────────────────────────────────────────────────
         if (isOffline)
         {
@@ -196,7 +208,11 @@ public class DJCard : BaseCard
         {
             DrawActionBar($"dj_{dj.DjName}_{dj.Address}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
-                    ImGui.SetClipboardText(dj.Address ?? string.Empty)),
+                {
+                    ImGui.SetClipboardText(dj.Address ?? string.Empty);
+                    if (_config.NotifyCopyAddress)
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {dj.Address}", Type = NotificationType.Success });
+                }),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dj.Lifestream)) return;
@@ -231,7 +247,11 @@ public class DJCard : BaseCard
         {
             DrawActionBar($"tracked_dj_{dj.DjName}_{dj.Address}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
-                    ImGui.SetClipboardText(dj.Address ?? string.Empty)),
+                {
+                    ImGui.SetClipboardText(dj.Address ?? string.Empty);
+                    if (_config.NotifyCopyAddress)
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {dj.Address}", Type = NotificationType.Success });
+                }),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dj.Lifestream)) return;

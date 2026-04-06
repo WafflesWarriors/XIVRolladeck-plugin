@@ -50,10 +50,8 @@ public abstract class BaseCard
 
         var cardEnd = ImGui.GetItemRectMax();
 
-        // Measure content width, enforce minimum, cap at content region
-        float measured = cardEnd.X - _cardStart.X + CardPadRight;
-        float maxAllowed = ImGui.GetContentRegionMax().X - _cardStart.X + ImGui.GetWindowPos().X;
-        _cardWidth = Math.Min(Math.Max(measured, MinCardWidth), Math.Max(maxAllowed, measured));
+        // Measure content width, enforce minimum, store for next frame's banner
+        _cardWidth = Math.Max(cardEnd.X - _cardStart.X + CardPadRight, MinCardWidth);
 
         var p1 = new Vector2(_cardStart.X, _cardStart.Y);
         var p2 = new Vector2(_cardStart.X + _cardWidth, cardEnd.Y + 2f);
@@ -143,6 +141,21 @@ public abstract class BaseCard
         }
 
         ImGui.NewLine();
+    }
+
+    protected static string TruncateWithEllipsis(string text, float maxWidth)
+    {
+        if (ImGui.CalcTextSize(text).X <= maxWidth) return text;
+        const string ellipsis = "...";
+        float ellipsisWidth = ImGui.CalcTextSize(ellipsis).X;
+        int lo = 0, hi = text.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi + 1) / 2;
+            if (ImGui.CalcTextSize(text[..mid]).X + ellipsisWidth <= maxWidth) lo = mid;
+            else hi = mid - 1;
+        }
+        return text[..lo] + ellipsis;
     }
 
     protected static string? ExtractTwitchUsername(string? twitchUrl)

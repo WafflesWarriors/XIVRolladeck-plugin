@@ -4,6 +4,8 @@ using System.Text;
 
 namespace XIVRolladeck.Types;
 
+public enum DjSortMode { Random, ViewerCount, Alphabetical, DataCenter }
+
 public enum DataCenter
 {
     Aether,

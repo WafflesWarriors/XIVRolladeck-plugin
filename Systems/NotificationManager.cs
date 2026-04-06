@@ -62,7 +62,7 @@ public sealed class NotificationManager
             if (debug)
                 _log.Info($"DJ NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
 
-            if (shouldNotify)
+            if (shouldNotify && _favorites.Config.NotifyDjLive)
                 NotifyTrackedDjLive(dj);
         }
 
@@ -89,7 +89,7 @@ public sealed class NotificationManager
             if (debug)
                 _log.Info($"Venue NotificationKey={notificationKey} | ShouldNotify={shouldNotify}");
 
-            if (shouldNotify)
+            if (shouldNotify && _favorites.Config.NotifyVenueLive)
                 NotifyTrackedVenueLive(venue);
         }
 

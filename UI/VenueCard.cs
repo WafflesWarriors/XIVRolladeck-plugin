@@ -34,7 +34,7 @@ public class VenueCard : BaseCard
     public void Draw(Venue venue)                                  => DrawInternal(venue, true,  false, false);
     public void DrawTracked(Venue venue, bool isOffline = false)   => DrawInternal(venue, true,  isOffline, true);
 
-    private void DrawLogo(string? url, string key, bool isLive, bool isSaved, bool isSavedTab)
+    private void DrawLogo(string? url, string key, bool isLive, bool isDjSaved, bool isSaved, bool isSavedTab)
     {
         if (string.IsNullOrWhiteSpace(url)) return;
 
@@ -42,13 +42,13 @@ public class VenueCard : BaseCard
         if (tex is ISharedImmediateTexture shared)
         {
             var wrap = shared.GetWrapOrEmpty();
-            if (wrap != null) DrawSquareImage(wrap.Handle, 42f, isLive, isSaved, isSavedTab);
+            if (wrap != null) DrawSquareImage(wrap.Handle, 42f, isLive, isDjSaved, isSaved, isSavedTab);
             return;
         }
         _images.QueueLoad(url, key);
     }
 
-    private void DrawSquareImage(ImTextureID texture, float size, bool isLive, bool isSaved, bool isSavedTab)
+    private void DrawSquareImage(ImTextureID texture, float size, bool isLive, bool isDjSaved, bool isSaved, bool isSavedTab)
     {
         var pos      = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
@@ -72,8 +72,8 @@ public class VenueCard : BaseCard
             float pulse = (float)(0.5 + 0.5 * Math.Sin(ImGui.GetTime() * 3.0));
             borderThickness = 2f + pulse * 1f;
             if      (isSavedTab) borderColor = ImGui.GetColorU32(new Vector4(0.9f + pulse*0.1f, 0.2f + pulse*0.2f, 0.2f + pulse*0.2f, 0.6f + pulse*0.3f)); // red
-            else if (isSaved)    borderColor = ImGui.GetColorU32(new Vector4(1.0f, 0.9f + pulse*0.1f, 0.2f, 0.7f + pulse*0.3f));                             // gold
-            // else: static white border — not saved, not in saved tab
+            else if (isDjSaved)  borderColor = ImGui.GetColorU32(new Vector4(1.0f, 0.9f + pulse*0.1f, 0.2f, 0.7f + pulse*0.3f));                             // gold — saved DJ performing
+            else if (isSaved)    borderColor = ImGui.GetColorU32(new Vector4(0.75f + pulse*0.15f, 0.2f + pulse*0.1f, 1.0f, 0.7f + pulse*0.3f));              // purple — saved venue, unsaved DJ
         }
 
         drawList.AddRect(pos, new Vector2(pos.X + size, pos.Y + size),
@@ -85,8 +85,9 @@ public class VenueCard : BaseCard
 
     private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false, bool isSavedTab = false)
     {
-        bool isLive  = !isOffline;
-        bool isSaved = _favorites.IsTracked(venue);
+        bool isLive    = !isOffline;
+        bool isSaved   = _favorites.IsTracked(venue);
+        bool isDjSaved = venue.Dj != null && _favorites.IsTracked(venue.Dj);
 
         var logoKey   = $"venuelogo_{venue.Name}_{venue.VenueLogoUrl}";
         var bannerKey = $"venuebanner_{venue.Name}_{venue.VenueBannerUrl}";
@@ -108,13 +109,16 @@ public class VenueCard : BaseCard
         BeginCard(cardId, isLive, isOffline);
 
         // Logo + [name ★ / viewers] header
-        DrawLogo(venue.VenueLogoUrl, logoKey, isLive, isSaved, isSavedTab);
+        DrawLogo(venue.VenueLogoUrl, logoKey, isLive, isDjSaved, isSaved, isSavedTab);
         ImGui.BeginGroup();
 
-        // Line 1: name + star
+        // Line 1: name + star (clickable → Rolladeck profile)
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
         ImGui.SetWindowFontScale(1.0f);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile");
+        if (ImGui.IsItemClicked())
+            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}");
 
         ImGui.SameLine();
         var starColor = isSaved
@@ -169,7 +173,11 @@ public class VenueCard : BaseCard
         {
             DrawActionBar($"venue_{venue.DjName}_{venue.RawAddress}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
-                    ImGui.SetClipboardText(venue.RawAddress)),
+                {
+                    ImGui.SetClipboardText(venue.RawAddress);
+                    if (_config.NotifyCopyAddress)
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {venue.RawAddress}", Type = NotificationType.Success });
+                }),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
@@ -203,7 +211,11 @@ public class VenueCard : BaseCard
         {
             DrawActionBar($"tracked_venue_{venue.DjName}_{venue.RawAddress}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
-                    ImGui.SetClipboardText(venue.RawAddress)),
+                {
+                    ImGui.SetClipboardText(venue.RawAddress);
+                    if (_config.NotifyCopyAddress)
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {venue.RawAddress}", Type = NotificationType.Success });
+                }),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;

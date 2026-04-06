@@ -15,10 +15,15 @@ public class Configuration : IPluginConfiguration
     public int AutoRefreshIntervalSeconds { get; set; } = 360;
     public string SearchTerm { get; set; } = "";
     public bool UseRolladeckWatchPage { get; set; } = true;
+    public bool NotifyDjLive { get; set; } = true;
+    public bool NotifyVenueLive { get; set; } = true;
+    public bool NotifyCopyAddress { get; set; } = true;
 
     public string SelectedRegion { get; set; } = "";
     public string SelectedDataCenter { get; set; } = "";
     public string SelectedWorld { get; set; } = "";
+    public DjSortMode DefaultSortMode { get; set; } = DjSortMode.Random;
+    public DjSortMode DefaultVenueSortMode { get; set; } = DjSortMode.Random;
 
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();
