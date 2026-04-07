@@ -4,7 +4,7 @@ using System.Text;
 
 namespace XIVRolladeck.Types;
 
-public enum DjSortMode { Random, ViewerCount, Alphabetical, DataCenter }
+public enum DjSortMode { Random, ViewerCount, Alphabetical, DataCenter, Proximity }
 
 public enum ViewMode { Card, Compact }
 

@@ -36,6 +36,9 @@ public sealed class HousingDetector : IDisposable
     private readonly Configuration        _config;
     private readonly IPluginLog           _log;
 
+    public PlayerLocation? CurrentPlayerLocation { get; private set; }
+    private DateTime _locationRefreshAt = DateTime.MinValue;
+
     // Cooldown: keyed by "world|district|ward|plot"
     private readonly Dictionary<string, DateTime> _cooldowns = new(StringComparer.OrdinalIgnoreCase);
 
@@ -82,6 +85,8 @@ public sealed class HousingDetector : IDisposable
 
     private void OnFrameworkUpdate(IFramework framework)
     {
+        RefreshPlayerLocation();
+
         if (!_pendingCheck) return;
 
         if (DateTime.UtcNow > _pendingCheckDeadline)
@@ -108,6 +113,44 @@ public sealed class HousingDetector : IDisposable
         var hm = HousingManager.Instance();
         return hm != null && hm->IndoorTerritory != null;
     }
+
+    // ── Player location (for proximity sort) ─────────────────────────────────
+
+    private unsafe void RefreshPlayerLocation()
+    {
+        if (DateTime.UtcNow < _locationRefreshAt) return;
+        _locationRefreshAt = DateTime.UtcNow.AddSeconds(1);
+
+#pragma warning disable CS0618
+        var player = _clientState.LocalPlayer;
+        if (player == null) { CurrentPlayerLocation = null; return; }
+        var world     = player.CurrentWorld.Value;
+        var worldName = world.Name.ToString();
+        var dcName    = world.DataCenter.Value.Name.ToString();
+#pragma warning restore CS0618
+        var region = GetRegionFromDC(dcName);
+
+        var hm = HousingManager.Instance();
+        string? district = null; int? ward = null; int? plot = null;
+        if (hm != null && hm->IndoorTerritory != null)
+        {
+            var houseId = hm->IndoorTerritory->HouseId;
+            district = GetDistrictFromTerritoryTypeId(houseId.TerritoryTypeId);
+            ward     = houseId.WardIndex + 1;
+            plot     = houseId.PlotIndex + 1;
+        }
+
+        CurrentPlayerLocation = new PlayerLocation(worldName, dcName, region, district, ward, plot);
+    }
+
+    private static string GetRegionFromDC(string dc) => dc switch
+    {
+        "Aether" or "Primal" or "Crystal" or "Dynamis" => "NA",
+        "Chaos"  or "Light"                             => "EU",
+        "Elemental" or "Gaia" or "Mana" or "Meteor"    => "JP",
+        "Materia"                                       => "OC",
+        _                                               => ""
+    };
 
     // ── Core detection ───────────────────────────────────────────────────────
 
@@ -320,6 +363,14 @@ public sealed class HousingDetector : IDisposable
         catch { return ""; }
     }
 }
+
+public record PlayerLocation(
+    string  World,
+    string  DataCenter,
+    string  Region,
+    string? District,
+    int?    Ward,
+    int?    Plot);
 
 public record HousingDebugState(
     bool     InHousing,

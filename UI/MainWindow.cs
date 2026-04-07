@@ -383,6 +383,7 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Selectable("Viewers (high → low)", sortMode == DjSortMode.ViewerCount)) { sortMode = DjSortMode.ViewerCount;  onSortChanged(); }
             if (ImGui.Selectable("Alphabetical",         sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
             if (ImGui.Selectable("By Datacenter",        sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
+            if (ImGui.Selectable("Nearest to me",        sortMode == DjSortMode.Proximity))    { sortMode = DjSortMode.Proximity;    onSortChanged(); }
             ImGui.EndPopup();
         }
 
@@ -525,24 +526,67 @@ public class MainWindow : Window, IDisposable
         ImGui.EndChild();
     }
 
-    private static System.Collections.Generic.List<LiveDJ> ApplySort(
+    private System.Collections.Generic.List<LiveDJ> ApplySort(
         System.Collections.Generic.IEnumerable<LiveDJ> source, DjSortMode mode) => mode switch
     {
         DjSortMode.ViewerCount  => source.OrderByDescending(d => d.ViewerCount).ToList(),
         DjSortMode.Alphabetical => source.OrderBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
         DjSortMode.DataCenter   => source.OrderBy(d => d.DataCenter, StringComparer.OrdinalIgnoreCase)
                                          .ThenBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
+        DjSortMode.Proximity    => source.OrderBy(d => ProximityScore(d, Plugin.HousingDetector?.CurrentPlayerLocation))
+                                         .ThenBy(d => d.DjName, StringComparer.OrdinalIgnoreCase).ToList(),
         _                       => source.ToList()
     };
 
-    private static System.Collections.Generic.List<Venue> ApplyVenueSort(
+    private System.Collections.Generic.List<Venue> ApplyVenueSort(
         System.Collections.Generic.IEnumerable<Venue> source, DjSortMode mode) => mode switch
     {
         DjSortMode.ViewerCount  => source.OrderByDescending(v => v.Dj?.ViewerCount ?? 0).ToList(),
         DjSortMode.Alphabetical => source.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
         DjSortMode.DataCenter   => source.OrderBy(v => v.DataCenter, StringComparer.OrdinalIgnoreCase)
                                          .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
+        DjSortMode.Proximity    => source.OrderBy(v => ProximityScore(v, Plugin.HousingDetector?.CurrentPlayerLocation))
+                                         .ThenBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList(),
         _                       => source.ToList()
+    };
+
+    private static int ProximityScore(LiveDJ dj, PlayerLocation? loc)
+    {
+        if (loc == null) return 6;
+        if (!Match(dj.Region,     loc.Region))     return 6;
+        if (!Match(dj.DataCenter, loc.DataCenter)) return 5;
+        if (!Match(dj.World,      loc.World))      return 4;
+        if (loc.District == null || !Match(dj.District, loc.District)) return 3;
+        if (loc.Ward == null || dj.Ward == null || dj.Ward != loc.Ward) return 2;
+        if (loc.Plot == null || dj.Plot == null || dj.Plot != loc.Plot) return 1;
+        return 0;
+    }
+
+    private static int ProximityScore(Venue venue, PlayerLocation? loc)
+    {
+        if (loc == null) return 6;
+        if (!Match(venue.Dj?.Region, loc.Region))     return 6;
+        if (!Match(venue.DataCenter, loc.DataCenter)) return 5;
+        if (!Match(venue.World,      loc.World))      return 4;
+        var dist = ZoneToDistrict(venue.Zone);
+        if (loc.District == null || !Match(dist, loc.District)) return 3;
+        if (loc.Ward == null || venue.Ward == null || venue.Ward != loc.Ward) return 2;
+        if (loc.Plot == null || venue.Plot == null || venue.Plot != loc.Plot) return 1;
+        return 0;
+    }
+
+    private static bool Match(string? a, string? b) =>
+        !string.IsNullOrEmpty(a) && !string.IsNullOrEmpty(b) &&
+        string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+
+    private static string? ZoneToDistrict(HousingZone? zone) => zone switch
+    {
+        HousingZone.Mist         => "Mist",
+        HousingZone.LavenderBeds => "Lavender Beds",
+        HousingZone.Goblet       => "Goblet",
+        HousingZone.Shirogane    => "Shirogane",
+        HousingZone.Empyreum     => "Empyreum",
+        _                        => null
     };
 
     /// <summary>
@@ -625,6 +669,7 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Selectable("Viewers (high → low)", sortMode == DjSortMode.ViewerCount))  { sortMode = DjSortMode.ViewerCount;  onSortChanged(); }
             if (ImGui.Selectable("Alphabetical",          sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
             if (ImGui.Selectable("By Datacenter",         sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
+            if (ImGui.Selectable("Nearest to me",         sortMode == DjSortMode.Proximity))    { sortMode = DjSortMode.Proximity;    onSortChanged(); }
             ImGui.EndPopup();
         }
 
