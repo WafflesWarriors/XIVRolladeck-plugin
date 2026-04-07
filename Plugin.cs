@@ -21,13 +21,18 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static INotificationManager DalamudNotifications { get; private set; } = null!;
     [PluginService] public static ITextureProvider Textures { get; private set; } = null!;
     [PluginService] public static IGameGui GameGui { get; private set; } = null!;
+    [PluginService] public static IChatGui ChatGui { get; private set; } = null!;
+    [PluginService] public static IClientState ClientState { get; private set; } = null!;
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
+    public static Systems.HousingDetector HousingDetector { get; private set; } = null!;
     public static ImageCacheService Images { get; private set; } = null!;
 
 
-    private const string CommandName = "/rolladeck";
+    private const string CommandName   = "/rolladeck";
+    private const string CommandAlias1 = "/xivrolladeck";
+    private const string CommandAlias2 = "/rdk";
 
     private readonly WindowSystem _windowSystem = new("XIV Rolladeck");
     public Configuration Config { get; private set; }
@@ -35,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly LiveDJService _service;
     private readonly FavoritesManager _favorites;
     private readonly Systems.NotificationManager _notifications;
+    private readonly Systems.HousingDetector _housingDetector;
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
@@ -52,7 +58,10 @@ public sealed class Plugin : IDalamudPlugin
         _favorites = new FavoritesManager(Config);
         _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites, Log);
         NotificationManager = _notifications;
+        _housingDetector = new Systems.HousingDetector(ClientState, Framework, ChatGui, DalamudNotifications, _service, Config, Log);
+        HousingDetector = _housingDetector;
         _refresh = new RefreshController(Framework, _service, Config, _notifications, Log);
+        _refresh.OnDataUpdated += _housingDetector.OnLiveDataRefreshed;
         Images = new ImageCacheService(PluginInterface, Textures, Log);
 
 
@@ -64,10 +73,20 @@ public sealed class Plugin : IDalamudPlugin
         _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream);
         _windowSystem.AddWindow(_configWindow);
 
-        // Command
+        // Commands
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open the XIV Rolladeck live DJ list"
+            HelpMessage = "Open XIV Rolladeck. Use 'config' to open settings."
+        });
+        CommandManager.AddHandler(CommandAlias1, new CommandInfo(OnCommand)
+        {
+            HelpMessage  = "Alias for /rolladeck",
+            ShowInHelp   = false,
+        });
+        CommandManager.AddHandler(CommandAlias2, new CommandInfo(OnCommand)
+        {
+            HelpMessage  = "Alias for /rolladeck",
+            ShowInHelp   = false,
         });
 
         // UI events
@@ -97,7 +116,10 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        _mainWindow.IsOpen = !_mainWindow.IsOpen;
+        if (args.Trim().ToLowerInvariant() == "config")
+            OpenConfigUi();
+        else
+            _mainWindow.IsOpen = !_mainWindow.IsOpen;
     }
 
     private void DrawUI()
@@ -135,6 +157,8 @@ public sealed class Plugin : IDalamudPlugin
     public void Dispose()
     {
         CommandManager.RemoveHandler(CommandName);
+        CommandManager.RemoveHandler(CommandAlias1);
+        CommandManager.RemoveHandler(CommandAlias2);
 
         Framework.Update -= OnFrameworkUpdate;
         PluginInterface.UiBuilder.Draw -= DrawUI;
@@ -145,6 +169,8 @@ public sealed class Plugin : IDalamudPlugin
 
         Images.Dispose();
 
+        _refresh.OnDataUpdated -= _housingDetector.OnLiveDataRefreshed;
+        _housingDetector.Dispose();
         _refresh.Dispose();
         _service.Dispose();
         _mainWindow.Dispose();

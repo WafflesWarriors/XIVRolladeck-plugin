@@ -1,0 +1,335 @@
+using Dalamud.Bindings.ImGui;
+using Dalamud.Game.Text;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Interface.ImGuiNotification;
+using Dalamud.Interface.Textures;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using XIVRolladeck.Types;
+
+namespace XIVRolladeck.Systems;
+
+public sealed class HousingDetector : IDisposable
+{
+    // Maps the outdoor housing district TerritoryTypeId (from HouseId) to the API district string.
+    // These are the well-known outdoor housing district territory type IDs.
+    // The debug tab shows the raw TerritoryTypeId if you need to verify these in-game.
+    private static string? GetDistrictFromTerritoryTypeId(ushort id) => id switch
+    {
+        339 => "Mist",
+        340 => "Lavender Beds",
+        341 => "Goblet",
+        641 => "Shirogane",
+        979 => "Empyreum",
+        _   => null
+    };
+
+    private readonly IClientState         _clientState;
+    private readonly IFramework           _framework;
+    private readonly IChatGui             _chatGui;
+    private readonly INotificationManager _notifications;
+    private readonly LiveDJService        _service;
+    private readonly Configuration        _config;
+    private readonly IPluginLog           _log;
+
+    // Cooldown: keyed by "world|district|ward|plot"
+    private readonly Dictionary<string, DateTime> _cooldowns = new(StringComparer.OrdinalIgnoreCase);
+
+    // Deferred check — HousingManager may not be updated the same frame TerritoryChanged fires.
+    // We retry for up to 5 seconds so IndoorTerritory has time to populate.
+    private bool     _pendingCheck         = false;
+    private DateTime _pendingCheckDeadline = DateTime.MinValue;
+
+    public HousingDetector(
+        IClientState clientState,
+        IFramework framework,
+        IChatGui chatGui,
+        INotificationManager notifications,
+        LiveDJService service,
+        Configuration config,
+        IPluginLog log)
+    {
+        _clientState   = clientState;
+        _framework     = framework;
+        _chatGui       = chatGui;
+        _notifications = notifications;
+        _service       = service;
+        _config        = config;
+        _log           = log;
+
+        _clientState.TerritoryChanged += OnTerritoryChanged;
+        _framework.Update             += OnFrameworkUpdate;
+    }
+
+    public void Dispose()
+    {
+        _clientState.TerritoryChanged -= OnTerritoryChanged;
+        _framework.Update             -= OnFrameworkUpdate;
+    }
+
+    // ── Territory change ─────────────────────────────────────────────────────
+
+    private void OnTerritoryChanged(ushort territoryId)
+    {
+        if (!_config.EnableHousingDetection) return;
+        _pendingCheck         = true;
+        _pendingCheckDeadline = DateTime.UtcNow.AddSeconds(5);
+    }
+
+    private void OnFrameworkUpdate(IFramework framework)
+    {
+        if (!_pendingCheck) return;
+
+        if (DateTime.UtcNow > _pendingCheckDeadline)
+        {
+            _pendingCheck = false;
+            _log.Debug("[HousingDetector] Territory check timed out — not a housing zone");
+            return;
+        }
+
+        // IndoorTerritory and LocalPlayer can take several frames to populate after TerritoryChanged.
+        // Keep retrying until both are ready (or the deadline passes).
+        if (!IsReadyToCheck()) return;
+
+        _pendingCheck = false;
+        CheckCurrentHousing();
+    }
+
+    private unsafe bool IsReadyToCheck()
+    {
+        // LocalPlayer can also be null for a few frames after a territory change
+#pragma warning disable CS0618
+        if (_clientState.LocalPlayer == null) return false;
+#pragma warning restore CS0618
+        var hm = HousingManager.Instance();
+        return hm != null && hm->IndoorTerritory != null;
+    }
+
+    // ── Core detection ───────────────────────────────────────────────────────
+
+    private unsafe void CheckCurrentHousing()
+    {
+        try
+        {
+            var hm = HousingManager.Instance();
+            if (hm == null) return;
+
+            // IndoorTerritory is non-null only when inside a house
+            var indoor = hm->IndoorTerritory;
+            if (indoor == null) return;
+
+            var houseId = indoor->HouseId;
+
+            // WardIndex and PlotIndex are 0-indexed; API uses 1-indexed
+            var apiWard = houseId.WardIndex + 1;
+            var apiPlot = houseId.PlotIndex + 1;
+
+            // TerritoryTypeId on HouseId is the outdoor housing district territory type
+            var districtName = GetDistrictFromTerritoryTypeId(houseId.TerritoryTypeId);
+            if (districtName == null)
+            {
+                _log.Debug($"[HousingDetector] Unknown district (TerritoryTypeId={houseId.TerritoryTypeId})");
+                return;
+            }
+
+#pragma warning disable CS0618
+            var playerWorld = _clientState.LocalPlayer?.CurrentWorld.Value.Name.ToString();
+#pragma warning restore CS0618
+            if (string.IsNullOrWhiteSpace(playerWorld)) return;
+
+            var addressKey = $"{playerWorld}|{districtName}|{apiWard}|{apiPlot}".ToLowerInvariant();
+
+            // Cooldown check
+            if (_cooldowns.TryGetValue(addressKey, out var suppressUntil) && DateTime.UtcNow < suppressUntil)
+            {
+                _log.Debug($"[HousingDetector] Suppressed (cooldown) for {addressKey}");
+                return;
+            }
+
+            // Match against live DJs
+            var matches = _service.GetLiveDJs()
+                .Where(dj =>
+                    string.Equals(dj.LocationType, "housing", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(dj.World, playerWorld, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(dj.District, districtName, StringComparison.OrdinalIgnoreCase) &&
+                    dj.Ward == apiWard &&
+                    dj.Plot == apiPlot)
+                .ToList();
+
+            if (matches.Count == 0)
+            {
+                _log.Debug($"[HousingDetector] No live DJs at {addressKey}");
+                return;
+            }
+
+            _log.Info($"[HousingDetector] {matches.Count} live DJ(s) at {addressKey}");
+
+            // Set cooldown before dispatching
+            _cooldowns[addressKey] = DateTime.UtcNow.AddMinutes(_config.HousingCooldownMinutes);
+
+            foreach (var dj in matches)
+                Notify(dj);
+        }
+        catch (Exception ex)
+        {
+            _log.Error($"[HousingDetector] Exception during housing check: {ex.Message}");
+        }
+    }
+
+    // ── Notification dispatch ────────────────────────────────────────────────
+
+    private void Notify(LiveDJ dj)
+    {
+        var username = ExtractTwitchUsername(dj.TwitchUrl);
+        if (string.IsNullOrWhiteSpace(username)) return;
+
+        var where   = string.IsNullOrWhiteSpace(dj.VenueName) ? "live here!" : $"live at {dj.VenueName.Trim()}!";
+        var url     = $"https://xivrolladeck.com/?watch={username}";
+
+        // Queue images — DrawActions fires every frame so they'll appear as soon as loaded
+        var bannerKey = string.IsNullOrWhiteSpace(dj.DjBannerUrl) ? null : $"vd_banner_{username}";
+        var avatarKey = string.IsNullOrWhiteSpace(dj.AvatarSmall) ? null : $"vd_avatar_{username}";
+        if (bannerKey != null) Plugin.Images.QueueLoad(dj.DjBannerUrl!, bannerKey);
+        if (avatarKey != null) Plugin.Images.QueueLoad(dj.AvatarSmall!, avatarKey);
+        var imageKey = bannerKey ?? avatarKey;
+
+        var viewerLine = dj.ViewerCount > 0 ? $"{dj.ViewerCount} viewers" : "";
+
+        // Toast — card-style with thumbnail, starts expanded, clickable to open watch page.
+        // MinimizedText is what shows when the user collapses the notification.
+        var venueSuffix    = string.IsNullOrWhiteSpace(dj.VenueName) ? "" : $" \u2014 {dj.VenueName.Trim()}";
+        var minimizedText  = $"{dj.DjName}{venueSuffix}";
+
+        var active = _notifications.AddNotification(new Notification
+        {
+            Title         = $"{dj.DjName} is {where}",
+            Content       = viewerLine,
+            MinimizedText = minimizedText,
+            Type          = NotificationType.Info,
+            InitialDuration = TimeSpan.FromSeconds(10),
+            Minimized     = !_config.HousingNotificationExpanded,
+        });
+
+        active.Click += _ => Dalamud.Utility.Util.OpenLink(url);
+
+        if (imageKey != null)
+        {
+            active.DrawActions += args =>
+            {
+                var tex = Plugin.Images.GetCached(imageKey);
+                if (tex is not ISharedImmediateTexture shared) return;
+                var wrap = shared.GetWrapOrEmpty();
+                if (wrap == null || wrap.Width == 0) return;
+
+                var availWidth = args.MaxCoord.X - args.MinCoord.X;
+                var aspect     = wrap.Height > 0 ? (float)wrap.Width / wrap.Height : 16f / 9f;
+                var imgHeight  = availWidth / aspect;
+
+                ImGui.Image(wrap.Handle, new Vector2(availWidth, imgHeight));
+            };
+        }
+
+        // Chat line
+        if (_config.HousingChatMessage)
+        {
+            var chatText = $"{dj.DjName} is {where} \u25ba {url}";
+            var msg = new SeStringBuilder()
+                .AddUiForeground("[XIV Rolladeck] ", 62)
+                .AddText(chatText)
+                .Build();
+
+            _chatGui.Print(new XivChatEntry
+            {
+                Type    = XivChatType.Echo,
+                Message = msg,
+            });
+        }
+    }
+
+    // ── Debug helpers ────────────────────────────────────────────────────────
+
+    /// <summary>Returns the raw HousingManager values for display in the debug tab.</summary>
+    public unsafe HousingDebugState GetDebugState()
+    {
+#pragma warning disable CS0618
+        var world        = _clientState.LocalPlayer?.CurrentWorld.Value;
+        var playerWorld  = world?.Name.ToString() ?? "(no player)";
+        var playerDC     = world?.DataCenter.Value.Name.ToString() ?? "";
+#pragma warning restore CS0618
+
+        var hm = HousingManager.Instance();
+        if (hm == null)
+            return new HousingDebugState(false, -1, -1, 0, "(HousingManager null)", playerWorld, playerDC, "", false, DateTime.MinValue);
+
+        var indoor = hm->IndoorTerritory;
+        if (indoor == null)
+            return new HousingDebugState(false, -1, -1, 0, "(not indoors)", playerWorld, playerDC, "", false, DateTime.MinValue);
+
+        var houseId      = indoor->HouseId;
+        var rawWard      = (int)houseId.WardIndex;
+        var rawPlot      = (int)houseId.PlotIndex;
+        var territoryId  = houseId.TerritoryTypeId;
+        var districtName = GetDistrictFromTerritoryTypeId(territoryId) ?? $"(unknown: {territoryId})";
+
+        var addressKey = $"{playerWorld}|{districtName}|{rawWard + 1}|{rawPlot + 1}".ToLowerInvariant();
+
+        bool cooldownActive = _cooldowns.TryGetValue(addressKey, out var suppressUntil) && DateTime.UtcNow < suppressUntil;
+        var  cooldownUntil  = cooldownActive ? suppressUntil : DateTime.MinValue;
+
+        return new HousingDebugState(true, rawWard, rawPlot, territoryId, districtName, playerWorld, playerDC, addressKey, cooldownActive, cooldownUntil);
+    }
+
+    /// <summary>Clears all address cooldowns — useful when testing in the same house repeatedly.</summary>
+    public void ClearCooldowns() => _cooldowns.Clear();
+
+    /// <summary>Bypasses the territory-change trigger and runs the check immediately.</summary>
+    public void ForceCheck()
+    {
+        _pendingCheck = false;
+        CheckCurrentHousing();
+    }
+
+    /// <summary>
+    /// Called whenever live DJ data refreshes. Re-checks venue detection if the player
+    /// is currently inside a housing instance — catches the case where a DJ went live
+    /// while the player was already standing in their house, or where data wasn't loaded
+    /// yet when the player first entered.
+    /// </summary>
+    public void OnLiveDataRefreshed()
+    {
+        if (!_config.EnableHousingDetection) return;
+        // PerformRefresh runs on a background thread; LocalPlayer and HousingManager
+        // both require the main thread — schedule on the next framework tick.
+        _framework.RunOnFrameworkThread(() =>
+        {
+            if (!IsReadyToCheck()) return;
+            CheckCurrentHousing();
+        });
+    }
+
+    // ── Helpers ──────────────────────────────────────────────────────────────
+
+    private static string ExtractTwitchUsername(string twitchUrl)
+    {
+        if (string.IsNullOrWhiteSpace(twitchUrl)) return "";
+        try { return new Uri(twitchUrl).AbsolutePath.TrimStart('/'); }
+        catch { return ""; }
+    }
+}
+
+public record HousingDebugState(
+    bool     InHousing,
+    int      RawWard,
+    int      RawPlot,
+    ushort   TerritoryTypeId,
+    string   DistrictName,
+    string   PlayerWorld,
+    string   PlayerDC,
+    string   AddressKey,
+    bool     CooldownActive,
+    DateTime CooldownUntil
+);

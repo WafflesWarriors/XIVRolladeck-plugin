@@ -13,8 +13,18 @@ public class LiveDJService : IDisposable
     private readonly List<LiveDJ> _currentDJs = new();
     private DateTime _lastManualRefresh = DateTime.MinValue;
 
+    private LiveDJ? _debugFakeDJ = null;
+    public bool HasDebugFakeDJ => _debugFakeDJ != null;
+    public void SetDebugFakeDJ(LiveDJ? dj) => _debugFakeDJ = dj;
+
     public IReadOnlyList<LiveDJ> CurrentDJs => _currentDJs;
-    public IReadOnlyList<LiveDJ> GetLiveDJs() => CurrentDJs;
+
+    public IReadOnlyList<LiveDJ> GetLiveDJs()
+    {
+        if (_debugFakeDJ == null) return CurrentDJs;
+        var list = new List<LiveDJ>(_currentDJs) { _debugFakeDJ };
+        return list;
+    }
 
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
     public DateTime CacheExpiresAt { get; private set; } = DateTime.MinValue;
@@ -85,7 +95,11 @@ public class LiveDJService : IDisposable
     }
     public IReadOnlyList<Venue> GetLiveVenues()
     {
-        return _currentDJs
+        var source = _debugFakeDJ != null
+            ? _currentDJs.Append(_debugFakeDJ)
+            : (IEnumerable<LiveDJ>)_currentDJs;
+
+        return source
             .Select(dj => new Venue(
                 dj.VenueName ?? "(Unnamed Venue)",
                 dj.Address ?? "",

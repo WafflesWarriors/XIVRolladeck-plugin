@@ -106,6 +106,39 @@ public class ConfigWindow : Window
         { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
 
         ImGui.Spacing();
+        SectionHeader("Venue Detection");
+
+        bool housingOn = _config.EnableHousingDetection;
+        if (ImGui.Checkbox("Notify when entering a venue with a live DJ", ref housingOn))
+        { _config.EnableHousingDetection = housingOn; _plugin.SaveConfig(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Shows a toast and chat message when you enter a housing plot where a Rolladeck DJ is streaming live.");
+
+        if (_config.EnableHousingDetection)
+        {
+            ImGui.Indent();
+
+            bool housingChat = _config.HousingChatMessage;
+            if (ImGui.Checkbox("Also show chat message with watch link", ref housingChat))
+            { _config.HousingChatMessage = housingChat; _plugin.SaveConfig(); }
+
+            bool housingExpanded = _config.HousingNotificationExpanded;
+            if (ImGui.Checkbox("Show notification expanded", ref housingExpanded))
+            { _config.HousingNotificationExpanded = housingExpanded; _plugin.SaveConfig(); }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("When unchecked the toast appears collapsed — click it to expand the thumbnail.");
+
+            ImGui.SetNextItemWidth(140f);
+            var cooldown = _config.HousingCooldownMinutes;
+            if (ImGui.SliderInt("Re-notify cooldown (min)", ref cooldown, 5, 120))
+            { _config.HousingCooldownMinutes = cooldown; _plugin.SaveConfig(); }
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("How long to wait before notifying again for the same address.");
+
+            ImGui.Unindent();
+        }
+
+        ImGui.Spacing();
         SectionHeader("Party Finder");
 
         bool attachToPf = _config.AttachToPartyFinder;
@@ -130,8 +163,9 @@ public class ConfigWindow : Window
 
         if (_config.EnableAutoRefresh)
         {
+            ImGui.SetNextItemWidth(140f);
             var interval = _config.AutoRefreshIntervalSeconds;
-            if (ImGui.SliderInt("Refresh interval (seconds)", ref interval, 30, 600))
+            if (ImGui.SliderInt("Refresh interval (sec)", ref interval, 30, 600))
             { _config.AutoRefreshIntervalSeconds = interval; _plugin.SaveConfig(); }
         }
     }
@@ -273,6 +307,104 @@ public class ConfigWindow : Window
         var venueKeys = _favorites.GetTrackedVenueKeys();
         if (venueKeys.Count == 0) ImGui.TextDisabled("None");
         else foreach (var key in venueKeys) ImGui.TextUnformatted(key);
+
+        ImGui.Spacing();
+        ImGui.Separator();
+        ImGui.Spacing();
+
+        ImGui.Text("Venue Detection");
+        ImGui.Spacing();
+
+        var hd = Plugin.HousingDetector.GetDebugState();
+
+        ImGui.TextColored(
+            hd.InHousing ? new Vector4(0.2f, 0.9f, 0.4f, 1f) : new Vector4(1f, 1f, 1f, 0.4f),
+            hd.InHousing ? "IN HOUSING" : "Not in housing");
+
+        ImGui.TextUnformatted($"DC:            {(string.IsNullOrEmpty(hd.PlayerDC) ? "(unknown)" : hd.PlayerDC)}");
+        ImGui.TextUnformatted($"World:         {hd.PlayerWorld}");
+        ImGui.TextUnformatted($"Raw Ward:      {hd.RawWard}  \u2192 API ward  {(hd.RawWard >= 0 ? hd.RawWard + 1 : "-")}");
+        ImGui.TextUnformatted($"Raw Plot:      {hd.RawPlot}  \u2192 API plot  {(hd.RawPlot >= 0 ? hd.RawPlot + 1 : "-")}");
+        ImGui.TextUnformatted($"Territory ID:  {hd.TerritoryTypeId}  \u2192 \"{hd.DistrictName}\"");
+        ImGui.TextUnformatted($"Address key:   {(string.IsNullOrEmpty(hd.AddressKey) ? "(none)" : hd.AddressKey)}");
+
+        if (hd.CooldownActive)
+            ImGui.TextColored(new Vector4(1f, 0.8f, 0.2f, 1f),
+                $"Cooldown active until {hd.CooldownUntil:HH:mm:ss}");
+        else
+            ImGui.TextDisabled("No cooldown active");
+
+        ImGui.Spacing();
+
+        // ── Debug DJ injection ────────────────────────────────────────────
+
+        bool djActive = _refresh.HasDebugFakeDJ;
+
+        if (djActive)
+        {
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.1f, 1f), "\u26a0 Debug DJ is LIVE in the app");
+        }
+        else
+        {
+            ImGui.TextDisabled("Debug DJ: off");
+        }
+
+        ImGui.Spacing();
+
+        bool canInject = hd.InHousing && !string.IsNullOrEmpty(hd.AddressKey);
+
+        if (!canInject) ImGui.BeginDisabled();
+
+        if (!djActive)
+        {
+            if (ImGui.Button("Inject Debug DJ Here"))
+            {
+                var fakeDJ = new LiveDJ
+                {
+                    DjName       = "[DEBUG] Test DJ",
+                    TwitchUrl    = "https://twitch.tv/xivrolladeck",
+                    VenueName    = "Debug Venue",
+                    DataCenter   = hd.PlayerDC,
+                    World        = hd.PlayerWorld,
+                    District     = hd.DistrictName,
+                    Ward         = hd.RawWard + 1,
+                    Plot         = hd.RawPlot + 1,
+                    Address      = $"{hd.DistrictName}, Ward {hd.RawWard + 1}, Plot {hd.RawPlot + 1}",
+                    LocationType = "housing",
+                    ViewerCount  = 42,
+                    StreamTitle  = "Debug stream — Venue Detection test",
+                    DjBannerUrl  = "https://xivrolladeck.com/images/XIVRolladeckLogo.png",
+                };
+                _refresh.SetDebugFakeDJ(fakeDJ);
+            }
+            if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(canInject
+                    ? $"Injects a fake live DJ at {hd.AddressKey}"
+                    : "Enter a housing plot first");
+        }
+        else
+        {
+            if (ImGui.Button("Remove Debug DJ"))
+                _refresh.SetDebugFakeDJ(null);
+        }
+
+        if (!canInject) ImGui.EndDisabled();
+
+        ImGui.Spacing();
+
+        ImGui.Spacing();
+
+        if (ImGui.Button("Force Venue Check"))
+            Plugin.HousingDetector.ForceCheck();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Runs the venue detection check immediately without waiting for a territory change.");
+
+        ImGui.SameLine();
+
+        if (ImGui.Button("Reset Venue Detection Cooldown"))
+            Plugin.HousingDetector.ClearCooldowns();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Clears all venue detection cooldowns so the next check will notify again.");
 
         ImGui.Spacing();
         ImGui.Separator();

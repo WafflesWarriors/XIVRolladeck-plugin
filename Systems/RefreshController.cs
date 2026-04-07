@@ -63,6 +63,55 @@ public class RefreshController : IDisposable
         FireAndForget(PerformRefresh());
     }
 
+    // ── Debug DJ injection ───────────────────────────────────────────────────
+
+    public bool HasDebugFakeDJ => _service.HasDebugFakeDJ;
+
+    /// <summary>
+    /// Injects or removes a fake live DJ for testing. Re-processes display immediately
+    /// without hitting the network.
+    /// </summary>
+    public void SetDebugFakeDJ(LiveDJ? dj)
+    {
+        _service.SetDebugFakeDJ(dj);
+        ReprocessCurrentData();
+    }
+
+    /// <summary>
+    /// Re-runs filtering and fires OnDataUpdated without fetching from the API.
+    /// Used after debug state changes to update the display immediately.
+    /// </summary>
+    public void ReprocessCurrentData()
+    {
+        var allDjs    = _service.GetLiveDJs();
+        var allVenues = _service.GetLiveVenues();
+
+        string search = _config.SearchTerm?.Trim().ToLowerInvariant() ?? "";
+
+        CurrentDJs = allDjs
+            .Where(dj =>
+                dj != null &&
+                (string.IsNullOrEmpty(_config.SelectedRegion)     || dj.Region     == _config.SelectedRegion) &&
+                (string.IsNullOrEmpty(_config.SelectedDataCenter) || dj.DataCenter == _config.SelectedDataCenter) &&
+                (string.IsNullOrEmpty(_config.SelectedWorld)      || dj.World      == _config.SelectedWorld) &&
+                (string.IsNullOrEmpty(search) || dj.DjName.ToLowerInvariant().Contains(search) || (dj.VenueName?.ToLowerInvariant().Contains(search) ?? false))
+            )
+            .ToList();
+
+        CurrentVenues = allVenues
+            .Where(v =>
+                v != null &&
+                v.Dj != null &&
+                (string.IsNullOrEmpty(_config.SelectedRegion)     || v.Dj.Region     == _config.SelectedRegion) &&
+                (string.IsNullOrEmpty(_config.SelectedDataCenter) || v.Dj.DataCenter == _config.SelectedDataCenter) &&
+                (string.IsNullOrEmpty(_config.SelectedWorld)      || v.Dj.World      == _config.SelectedWorld) &&
+                (string.IsNullOrEmpty(search) || v.Dj.DjName.ToLowerInvariant().Contains(search) || v.Name.ToLowerInvariant().Contains(search))
+            )
+            .ToList();
+
+        OnDataUpdated?.Invoke();
+    }
+
     // Safely awaits a Task on a background thread and logs any unhandled exceptions
     // instead of letting them propagate to the game's unhandled exception handler.
     private void FireAndForget(Task task)

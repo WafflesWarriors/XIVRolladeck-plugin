@@ -35,6 +35,12 @@ public class Configuration : IPluginConfiguration
     public List<string> TrackedVenues { get; set; } = new();
     public bool DebugNotifications { get; set; } = false;
 
+    // Housing detection
+    public bool EnableHousingDetection      { get; set; } = true;
+    public bool HousingChatMessage          { get; set; } = true;
+    public bool HousingNotificationExpanded { get; set; } = true;
+    public int  HousingCooldownMinutes      { get; set; } = 30;
+
     public Dictionary<string, LiveDJ> SavedDjCache { get; set; } = new();
     public Dictionary<string, Venue> SavedVenueCache { get; set; } = new();
 
