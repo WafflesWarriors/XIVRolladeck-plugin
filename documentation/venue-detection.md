@@ -62,6 +62,7 @@ All three plugin commands support the `config` subcommand:
 | `Systems/RefreshController.cs` | `OnDataUpdated` event that triggers `HousingDetector.OnLiveDataRefreshed()` |
 | `Plugin.cs` | Wires `_refresh.OnDataUpdated += _housingDetector.OnLiveDataRefreshed` |
 | `UI/ConfigWindow.cs` | "Venue Detection" section (General tab) + debug tooling (Debug tab) |
+| `UI/MainWindow.cs` | `ProximityScore()` helpers + `ZoneToDistrict()` + `Proximity` case in `ApplySort`/`ApplyVenueSort` |
 
 ---
 
@@ -136,6 +137,59 @@ Located in **Settings → Debug → Venue Detection**.
 | **Reset Venue Detection Cooldown** | Clears all cooldowns so the next check notifies again |
 
 The fake DJ uses the Rolladeck logo as its banner thumbnail.
+
+---
+
+---
+
+## Proximity Sort
+
+`HousingDetector` also exposes a `CurrentPlayerLocation` property that powers the **"Nearest to me"** sort mode in the main window.
+
+### Property
+
+```csharp
+public PlayerLocation? CurrentPlayerLocation { get; private set; }
+
+public record PlayerLocation(
+    string  World,
+    string  DataCenter,
+    string  Region,
+    string? District,   // null when not inside a house
+    int?    Ward,
+    int?    Plot);
+```
+
+Updated every ~1 second in `OnFrameworkUpdate` via `RefreshPlayerLocation()`. World/DC/Region are always populated when a player is logged in. District/Ward/Plot are only non-null when `HousingManager.IndoorTerritory` is active (player is inside a house).
+
+### Scoring
+
+`MainWindow.cs` scores each DJ/Venue against `CurrentPlayerLocation` using `ProximityScore()`:
+
+| Score | Condition |
+|-------|-----------|
+| 0 | Same world + district + ward + plot (exact — you're there) |
+| 1 | Same world + district + ward (different plot) |
+| 2 | Same world + district (different ward) |
+| 3 | Same world/server |
+| 4 | Same datacenter |
+| 5 | Same region |
+| 6 | Different region, or location unknown |
+
+Lists are sorted ascending by score, then alphabetically as a tiebreaker. Works without housing — even from a non-housing zone the list ranks by server → DC → region. The option appears in all four sort dropdowns (Live DJs, Open Venues, Saved DJs, Saved Venues) and as a default sort option in Settings → Filters.
+
+### Region Mapping
+
+```csharp
+private static string GetRegionFromDC(string dc) => dc switch
+{
+    "Aether" or "Primal" or "Crystal" or "Dynamis" => "NA",
+    "Chaos"  or "Light"                             => "EU",
+    "Elemental" or "Gaia" or "Mana" or "Meteor"    => "JP",
+    "Materia"                                       => "OC",
+    _                                               => ""
+};
+```
 
 ---
 

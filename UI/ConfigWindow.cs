@@ -186,7 +186,7 @@ public class ConfigWindow : Window
         ImGui.Spacing();
 
         // Default sort
-        var sortOptions = new[] { "Random (default)", "Viewers (high → low)", "Alphabetical", "By Datacenter" };
+        var sortOptions = new[] { "Random (default)", "Viewers (high → low)", "Alphabetical", "By Datacenter", "Nearest to me" };
         int sortIndex = (int)_config.DefaultSortMode;
         if (ImGui.Combo("Default Sort", ref sortIndex, sortOptions, sortOptions.Length))
         {
