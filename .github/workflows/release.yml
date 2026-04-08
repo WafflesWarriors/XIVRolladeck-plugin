@@ -2,8 +2,8 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - master
 
 permissions:
   contents: write
@@ -27,16 +27,16 @@ jobs:
           key: nuget-${{ hashFiles('**/packages.lock.json') }}
           restore-keys: nuget-
 
-      - name: Extract version
+      - name: Extract version from XIVRolladeck.json
         id: version
         shell: bash
         run: |
-          TAG=${GITHUB_REF#refs/tags/v}
+          ASSEMBLY=$(python -c "import json; print(json.load(open('XIVRolladeck.json'))['AssemblyVersion'])")
+          echo "assembly=$ASSEMBLY" >> $GITHUB_OUTPUT
+          # Derive tag from version (e.g. 1.2.6.0 → v1.2.6)
+          TAG="v$(echo $ASSEMBLY | sed 's/\.0$//')"
           echo "tag=$TAG" >> $GITHUB_OUTPUT
-          # Pad to 4-part assembly version (e.g. 1.2.3 → 1.2.3.0)
-          IFS='.' read -ra PARTS <<< "$TAG"
-          while [ ${#PARTS[@]} -lt 4 ]; do PARTS+=("0"); done
-          echo "assembly=${PARTS[0]}.${PARTS[1]}.${PARTS[2]}.${PARTS[3]}" >> $GITHUB_OUTPUT
+          echo "Version: $ASSEMBLY  Tag: $TAG"
 
       - name: Download Dalamud
         shell: pwsh
@@ -66,14 +66,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" \
+          gh release create "${{ steps.version.outputs.tag }}" \
             bin/x64/Release/XIVRolladeck/latest.zip \
             --repo XIVRolladeck/XIVRolladeckPlugin \
-            --title "${{ github.ref_name }}" \
+            --title "${{ steps.version.outputs.tag }}" \
             --generate-notes
 
-      # Update repo.json in the public dist repo (XIVRolladeck/XIVRolladeckPlugin) with the new version.
-      # Uses the same DIST_TOKEN — no second secret needed.
+      # Update repo.json in the public dist repo with the new version.
       - name: Update repo.json in dist repo
         shell: bash
         env:
@@ -93,7 +92,6 @@ jobs:
 
           if [ -z "$FILE_SHA" ] || [ "$FILE_SHA" = "null" ]; then
             echo "ERROR: Could not get repo.json SHA from dist repo."
-            echo "Ensure repo.json exists in XIVRolladeck/XIVRolladeckPlugin and DIST_TOKEN has contents:write."
             exit 1
           fi
 
