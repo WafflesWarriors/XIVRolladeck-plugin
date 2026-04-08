@@ -1,0 +1,101 @@
+name: Release Dev
+
+on:
+  push:
+    branches:
+      - dev
+
+permissions:
+  contents: write
+
+jobs:
+  release-dev:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ hashFiles('**/packages.lock.json') }}
+          restore-keys: nuget-
+
+      - name: Download Dalamud
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive -Path dalamud.zip -DestinationPath "$env:AppData\XIVLauncher\addon\Hooks\dev"
+
+      - name: Build
+        run: dotnet build --configuration Release --nologo
+
+      - name: Verify build artifact
+        shell: bash
+        run: |
+          ZIP="bin/x64/Release/XIVRolladeck/latest.zip"
+          if [ ! -f "$ZIP" ]; then
+            echo "ERROR: Expected zip not found at $ZIP"
+            find bin -name "*.zip" 2>/dev/null
+            exit 1
+          fi
+          echo "Found: $ZIP"
+
+      - name: Delete existing dev-latest release (if exists)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+        run: |
+          gh release delete dev-latest \
+            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --yes 2>/dev/null || true
+
+      - name: Create dev-latest release on dist repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+        run: |
+          gh release create dev-latest \
+            bin/x64/Release/XIVRolladeck/latest.zip \
+            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --title "Dev Build ($(date -u +'%Y-%m-%d %H:%M UTC'))" \
+            --notes "Latest dev build — not for general use." \
+            --prerelease
+
+      - name: Update repo-dev.json in dist repo
+        shell: bash
+        env:
+          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
+        run: |
+          TIMESTAMP=$(date +%s)
+
+          jq --argjson t "$TIMESTAMP" \
+            '.[0].LastUpdate = $t' \
+            repo-dev.json > updated-repo-dev.json
+
+          FILE_SHA=$(curl -s \
+            -H "Authorization: token $DIST_TOKEN" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo-dev.json" \
+            | jq -r '.sha // empty')
+
+          CONTENT=$(base64 -w 0 updated-repo-dev.json 2>/dev/null || base64 updated-repo-dev.json)
+
+          PAYLOAD="{\"message\": \"chore: dev build $(date -u +'%Y-%m-%d %H:%M')\", \"content\": \"$CONTENT\""
+          if [ -n "$FILE_SHA" ]; then
+            PAYLOAD="$PAYLOAD, \"sha\": \"$FILE_SHA\""
+          fi
+          PAYLOAD="$PAYLOAD}"
+
+          curl -s -X PUT \
+            -H "Authorization: token $DIST_TOKEN" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo-dev.json" \
+            -d "$PAYLOAD"
+
+          echo "repo-dev.json updated in XIVRolladeck/XIVRolladeckPlugin."
