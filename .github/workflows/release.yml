@@ -61,16 +61,23 @@ jobs:
 
       # Upload the release zip to the public dist repo (XIVRolladeck/XIVRolladeckPlugin).
       # DIST_TOKEN: PAT with contents:write on XIVRolladeck/XIVRolladeckPlugin
+      # If the release already exists (e.g. docs-only merge with no version bump),
+      # skip creation and just let the repo.json update step run.
       - name: Create release on dist repo
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
-          gh release create "${{ steps.version.outputs.tag }}" \
-            bin/x64/Release/XIVRolladeck/latest.zip \
-            --repo XIVRolladeck/XIVRolladeckPlugin \
-            --title "${{ steps.version.outputs.tag }}" \
-            --generate-notes
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" --repo XIVRolladeck/XIVRolladeckPlugin > /dev/null 2>&1; then
+            echo "Release $TAG already exists — skipping creation, repo.json will still be updated."
+          else
+            gh release create "$TAG" \
+              bin/x64/Release/XIVRolladeck/latest.zip \
+              --repo XIVRolladeck/XIVRolladeckPlugin \
+              --title "$TAG" \
+              --generate-notes
+          fi
 
       # Update repo.json in the public dist repo with the new version.
       - name: Update repo.json in dist repo
