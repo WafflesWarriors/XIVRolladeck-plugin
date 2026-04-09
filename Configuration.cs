@@ -44,6 +44,9 @@ public class Configuration : IPluginConfiguration
     public Dictionary<string, LiveDJ> SavedDjCache { get; set; } = new();
     public Dictionary<string, Venue> SavedVenueCache { get; set; } = new();
 
+    // Plugin account sync
+    public string? PluginToken { get; set; } = null;
+    public bool IsLinked => !string.IsNullOrEmpty(PluginToken);
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }

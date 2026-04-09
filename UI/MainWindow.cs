@@ -269,13 +269,13 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Saved DJs"))
+            if (ImGui.BeginTabItem(_config.IsLinked ? "Fav DJs" : "Saved DJs"))
             {
                 DrawSavedDjsTab();
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Saved Venues"))
+            if (ImGui.BeginTabItem(_config.IsLinked ? "Fav Venues" : "Saved Venues"))
             {
                 DrawSavedVenuesTab();
                 ImGui.EndTabItem();

@@ -32,6 +32,9 @@ public class LiveDJ
 
     [JsonProperty("viewerCount")] public int ViewerCount { get; set; }
     [JsonProperty("streamTitle")] public string? StreamTitle { get; set; }
+
+    [JsonProperty("djId")]    public string? DjId    { get; set; }
+    [JsonProperty("venueId")] public string? VenueId { get; set; }
 }
 
 public class LiveDJsResponse
