@@ -29,7 +29,7 @@ public class Configuration : IPluginConfiguration
     public ViewMode CardViewMode { get; set; } = ViewMode.Card;
 
     public bool AttachToPartyFinder { get; set; } = true;
-    public bool CloseWithPartyFinder { get; set; } = false;
+    public bool CloseWithPartyFinder { get; set; } = true;
 
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();
@@ -47,6 +47,7 @@ public class Configuration : IPluginConfiguration
     // Plugin account sync
     public string? PluginToken { get; set; } = null;
     public bool IsLinked => !string.IsNullOrEmpty(PluginToken);
+    public bool EnableAccountLinking { get; set; } = false;
 
     public void Save() => Plugin.PluginInterface.SavePluginConfig(this);
 }
