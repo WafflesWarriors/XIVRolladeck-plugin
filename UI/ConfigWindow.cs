@@ -62,7 +62,10 @@ public class ConfigWindow : Window
         {
             if (ImGui.BeginTabItem("General")) { DrawGeneralTab(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("Filters")) { DrawFiltersTab(); ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Account")) { DrawAccountTab(); ImGui.EndTabItem(); }
+            if (_config.EnableAccountLinking)
+            {
+                if (ImGui.BeginTabItem("Account")) { DrawAccountTab(); ImGui.EndTabItem(); }
+            }
             if (ImGui.BeginTabItem("Debug"))   { DrawDebugTab();   ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("About"))   { DrawAboutTab();   ImGui.EndTabItem(); }
             ImGui.EndTabBar();
@@ -105,6 +108,10 @@ public class ConfigWindow : Window
         if (ImGui.Checkbox("Open streams via Rolladeck watch page", ref useRolladeck))
         { _config.UseRolladeckWatchPage = useRolladeck; _plugin.SaveConfig(); }
 
+        bool notifyCopy = _config.NotifyCopyAddress;
+        if (ImGui.Checkbox("Show toast when copying an address", ref notifyCopy))
+        { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
+
         ImGui.Spacing();
         SectionHeader("Notifications");
 
@@ -115,10 +122,6 @@ public class ConfigWindow : Window
         bool notifyVenue = _config.NotifyVenueLive;
         if (ImGui.Checkbox("Notify when a saved venue opens", ref notifyVenue))
         { _config.NotifyVenueLive = notifyVenue; _plugin.SaveConfig(); }
-
-        bool notifyCopy = _config.NotifyCopyAddress;
-        if (ImGui.Checkbox("Show toast when copying an address", ref notifyCopy))
-        { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
 
         ImGui.Spacing();
         SectionHeader("Venue Detection");
@@ -179,9 +182,9 @@ public class ConfigWindow : Window
         if (_config.EnableAutoRefresh)
         {
             ImGui.SetNextItemWidth(140f);
-            var interval = _config.AutoRefreshIntervalSeconds;
-            if (ImGui.SliderInt("Refresh interval (sec)", ref interval, 30, 600))
-            { _config.AutoRefreshIntervalSeconds = interval; _plugin.SaveConfig(); }
+            var intervalMin = Math.Max(1, _config.AutoRefreshIntervalSeconds / 60);
+            if (ImGui.SliderInt("Refresh interval (min)", ref intervalMin, 1, 10))
+            { _config.AutoRefreshIntervalSeconds = intervalMin * 60; _plugin.SaveConfig(); }
         }
     }
 
@@ -249,11 +252,15 @@ public class ConfigWindow : Window
 
         ImGui.Spacing();
 
+        bool ctrlHeld = ImGui.GetIO().KeyCtrl;
+        if (!ctrlHeld) ImGui.BeginDisabled();
         if (ImGui.Button("Unlink This Install"))
             Plugin.Framework.RunOnTick(() => _ = DoUnlinkAsync());
+        if (!ctrlHeld) ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
-            ImGui.SetTooltip("Removes this plugin install from your web account. " +
-                             "Your web favorites are kept — only this link is removed.");
+            ImGui.SetTooltip(ctrlHeld
+                ? "Click to unlink. Your web favorites are kept — only this link is removed."
+                : "Hold Ctrl and click to unlink this install.");
 
         if (busy) ImGui.EndDisabled();
     }
@@ -286,7 +293,7 @@ public class ConfigWindow : Window
         // Auto-fill the label from the character name unless the user has typed something
         if (!_labelOverridden)
         {
-            var charName = Plugin.ClientState.LocalPlayer?.Name.ToString() ?? "";
+            var charName = Plugin.ObjectTable.LocalPlayer?.Name.ToString() ?? "";
             if (!string.IsNullOrEmpty(charName) && _instanceLabel != charName)
                 _instanceLabel = charName;
         }
@@ -372,10 +379,8 @@ public class ConfigWindow : Window
     private void DrawFiltersTab()
     {
         ImGui.Spacing();
-        ImGui.TextDisabled("These are applied as defaults when the plugin opens.");
-        ImGui.Spacing();
+        SectionHeader("Sort");
 
-        // Default sort
         var sortOptions = new[] { "Random (default)", "Viewers (high → low)", "Alphabetical", "By Datacenter", "Nearest to me" };
         int sortIndex = (int)_config.DefaultSortMode;
         if (ImGui.Combo("Default Sort", ref sortIndex, sortOptions, sortOptions.Length))
@@ -383,11 +388,11 @@ public class ConfigWindow : Window
             _config.DefaultSortMode = (DjSortMode)sortIndex;
             _plugin.SaveConfig();
         }
+        ImGui.TextDisabled("Saved as the default — takes effect on next open.");
 
         ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Location Filter");
+        SectionHeader("Location Filter");
+        ImGui.TextDisabled("Applied immediately.");
         ImGui.Spacing();
 
         // Region
@@ -473,15 +478,34 @@ public class ConfigWindow : Window
         ImGui.Spacing();
 
         if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
-        {
-            _favorites.Config.SavedDjCache.Clear();
-            _favorites.Config.SavedVenueCache.Clear();
-            _favorites.Config.TrackedDjs.Clear();
-            _favorites.Config.TrackedVenues.Clear();
-            _favorites.Config.Save();
-        }
+            ImGui.OpenPopup("ConfirmResetFavorites");
         ImGui.SameLine();
         ImGui.TextDisabled("Clears tracked keys + offline cache");
+
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().GetCenter(), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        if (ImGui.BeginPopupModal("ConfirmResetFavorites", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted("This will permanently clear all saved DJs, venues,");
+            ImGui.TextUnformatted("and the offline cache. This cannot be undone.");
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            if (ImGui.Button("Yes, reset everything", new Vector2(160, 0)))
+            {
+                _favorites.Config.SavedDjCache.Clear();
+                _favorites.Config.SavedVenueCache.Clear();
+                _favorites.Config.TrackedDjs.Clear();
+                _favorites.Config.TrackedVenues.Clear();
+                _favorites.Config.Save();
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel", new Vector2(80, 0)))
+                ImGui.CloseCurrentPopup();
+
+            ImGui.EndPopup();
+        }
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -625,7 +649,7 @@ public class ConfigWindow : Window
 
         ImGui.Spacing();
 
-        if (ImGui.Button("xivrolladeck.com"))
+        if (ImGui.Button("XIVRollaDeck.com"))
             Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
 
         ImGui.Spacing();

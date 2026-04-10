@@ -161,6 +161,40 @@ public abstract class BaseCard
         ImGui.NewLine();
     }
 
+    protected void DrawActionBar(string idPrefix,
+        params (FontAwesomeIcon Icon, string Label, Action Callback, string? DisabledReason)[] actions)
+    {
+        if (actions.Length == 0) return;
+
+        ImGui.Spacing();
+
+        int index = 0;
+        foreach (var (icon, label, callback, disabledReason) in actions)
+        {
+            string id       = $"{idPrefix}_{label}_{index}";
+            bool   disabled = !string.IsNullOrEmpty(disabledReason);
+
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.TextUnformatted(icon.ToIconString());
+            ImGui.PopFont();
+
+            ImGui.SameLine(0, 2f);
+
+            if (disabled) ImGui.BeginDisabled();
+            if (ImGui.Button($"{label}##{id}"))
+                callback();
+            if (disabled) ImGui.EndDisabled();
+
+            if (disabled && ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+                ImGui.SetTooltip(disabledReason);
+
+            ImGui.SameLine();
+            index++;
+        }
+
+        ImGui.NewLine();
+    }
+
     protected static string TruncateWithEllipsis(string text, float maxWidth)
     {
         if (ImGui.CalcTextSize(text).X <= maxWidth) return text;

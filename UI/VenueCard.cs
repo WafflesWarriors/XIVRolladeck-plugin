@@ -171,18 +171,20 @@ public class VenueCard : BaseCard
         }
         else if (showFullActions)
         {
+            string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"venue_{venue.DjName}_{venue.RawAddress}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                 {
-                    ImGui.SetClipboardText(venue.RawAddress);
+                    var fullAddress = string.IsNullOrEmpty(venue.World) ? venue.RawAddress : $"{venue.World} {venue.RawAddress}";
+                    ImGui.SetClipboardText(fullAddress);
                     if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {venue.RawAddress}", Type = NotificationType.Success });
-                }),
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
+                }, null),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
                     _lifestream.TryGoToVenue(venue.Dj.Lifestream);
-                }),
+                }, ls),
                 (FontAwesomeIcon.ExternalLinkAlt, "Watch DJ", () =>
                 {
                     var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
@@ -190,7 +192,7 @@ public class VenueCard : BaseCard
                     Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
                         ? $"https://xivrolladeck.com/?watch={u}"
                         : $"https://www.twitch.tv/{u}");
-                }),
+                }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
                     if (!CheckEntryData(venue)) return;
@@ -204,23 +206,25 @@ public class VenueCard : BaseCard
                         Title = "XIV Rolladeck", Content = $"Created address book entry for {venue.Name}",
                         Type  = NotificationType.Success
                     });
-                })
+                }, ls)
             );
         }
         else
         {
+            string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"tracked_venue_{venue.DjName}_{venue.RawAddress}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                 {
-                    ImGui.SetClipboardText(venue.RawAddress);
+                    var fullAddress = string.IsNullOrEmpty(venue.World) ? venue.RawAddress : $"{venue.World} {venue.RawAddress}";
+                    ImGui.SetClipboardText(fullAddress);
                     if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {venue.RawAddress}", Type = NotificationType.Success });
-                }),
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
+                }, null),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
                     _lifestream.TryGoToVenue(venue.Dj.Lifestream);
-                })
+                }, ls)
             );
         }
         ImGui.Unindent(BaseCard.CardPadLeft);

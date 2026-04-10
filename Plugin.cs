@@ -25,6 +25,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IGameGui GameGui { get; private set; } = null!;
     [PluginService] public static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] public static IClientState ClientState { get; private set; } = null!;
+    [PluginService] public static IObjectTable ObjectTable { get; private set; } = null!;
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
@@ -53,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     {
         // Load config
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.SearchTerm = "";
         SaveConfig();
 
         // IPC + systems
@@ -167,10 +169,26 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        if (args.Trim().ToLowerInvariant() == "config")
-            OpenConfigUi();
-        else
-            _mainWindow.IsOpen = !_mainWindow.IsOpen;
+        switch (args.Trim().ToLowerInvariant())
+        {
+            case "config":
+                OpenConfigUi();
+                break;
+            case "beta":
+                OnBetaCommand();
+                break;
+            default:
+                _mainWindow.IsOpen = !_mainWindow.IsOpen;
+                break;
+        }
+    }
+
+    private void OnBetaCommand()
+    {
+        Config.EnableAccountLinking = !Config.EnableAccountLinking;
+        SaveConfig();
+        var state = Config.EnableAccountLinking ? "ENABLED" : "DISABLED";
+        ChatGui.Print($"[XIV Rolladeck] Account Linking {state}");
     }
 
     private void DrawUI()

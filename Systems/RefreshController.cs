@@ -86,6 +86,13 @@ public class RefreshController : IDisposable
         var allDjs    = _service.GetLiveDJs();
         var allVenues = _service.GetLiveVenues();
 
+        ApplyFilters(allDjs, allVenues);
+
+        OnDataUpdated?.Invoke();
+    }
+
+    private void ApplyFilters(IReadOnlyList<LiveDJ> allDjs, IReadOnlyList<Venue> allVenues)
+    {
         string search = _config.SearchTerm?.Trim().ToLowerInvariant() ?? "";
 
         CurrentDJs = allDjs
@@ -108,8 +115,6 @@ public class RefreshController : IDisposable
                 (string.IsNullOrEmpty(search) || v.Dj.DjName.ToLowerInvariant().Contains(search) || v.Name.ToLowerInvariant().Contains(search))
             )
             .ToList();
-
-        OnDataUpdated?.Invoke();
     }
 
     // Safely awaits a Task on a background thread and logs any unhandled exceptions
@@ -139,29 +144,7 @@ public class RefreshController : IDisposable
             _notifications.ProcessLiveState(allDjs, allVenues);
 
             // Apply region/DC/world/search filtering for display only
-            string search = _config.SearchTerm?.Trim().ToLowerInvariant() ?? "";
-
-            CurrentDJs = allDjs
-                .Where(dj =>
-                    dj != null &&
-                    (string.IsNullOrEmpty(_config.SelectedRegion) || dj.Region == _config.SelectedRegion) &&
-                    (string.IsNullOrEmpty(_config.SelectedDataCenter) || dj.DataCenter == _config.SelectedDataCenter) &&
-                    (string.IsNullOrEmpty(_config.SelectedWorld) || dj.World == _config.SelectedWorld) &&
-                    (string.IsNullOrEmpty(search) || dj.DjName.ToLowerInvariant().Contains(search) || (dj.VenueName?.ToLowerInvariant().Contains(search) ?? false))
-                )
-                .ToList();
-
-            CurrentVenues = allVenues
-                .Where(v =>
-                    v != null &&
-                    v.Dj != null &&
-                    (string.IsNullOrEmpty(_config.SelectedRegion) || v.Dj.Region == _config.SelectedRegion) &&
-                    (string.IsNullOrEmpty(_config.SelectedDataCenter) || v.Dj.DataCenter == _config.SelectedDataCenter) &&
-                    (string.IsNullOrEmpty(_config.SelectedWorld) || v.Dj.World == _config.SelectedWorld) &&
-                    (string.IsNullOrEmpty(search) || v.Dj.DjName.ToLowerInvariant().Contains(search) || v.Name.ToLowerInvariant().Contains(search))
-                )
-                .ToList();
-
+            ApplyFilters(allDjs, allVenues);
             LastUpdated = DateTime.Now;
             OnDataUpdated?.Invoke();
         }
