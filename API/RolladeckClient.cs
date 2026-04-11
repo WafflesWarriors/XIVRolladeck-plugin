@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Net.Http;
+using System.Text;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using XIVRolladeck.Types;
@@ -9,7 +11,13 @@ namespace XIVRolladeck.Api;
 public class RolladeckClient : IDisposable
 {
     private readonly HttpClient _httpClient;
-    private const string API_URL = "https://us-central1-xiv-rolladeck.cloudfunctions.net/apiLiveDjs";
+
+    private const string BaseUrl      = "https://us-central1-xiv-rolladeck.cloudfunctions.net";
+    private const string LiveDJsUrl   = BaseUrl + "/apiLiveDjs";
+    private const string FavoritesUrl = BaseUrl + "/getPluginFavorites";
+    private const string SyncFavUrl   = BaseUrl + "/syncPluginFavorite";
+    private const string ExchangeUrl  = BaseUrl + "/exchangePluginLinkCode";
+    private const string UnlinkUrl    = BaseUrl + "/unlinkPluginByToken";
 
     public RolladeckClient()
     {
@@ -18,13 +26,14 @@ public class RolladeckClient : IDisposable
         _httpClient.Timeout = TimeSpan.FromSeconds(10);
     }
 
+    // ── Live DJ feed ──────────────────────────────────────────────────────
+
     public async Task<LiveDJsResponse?> GetLiveDJsAsync()
     {
         try
         {
-            using var response = await _httpClient.GetAsync(API_URL).ConfigureAwait(false);
+            using var response = await _httpClient.GetAsync(LiveDJsUrl).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
-
             var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             return JsonConvert.DeserializeObject<LiveDJsResponse>(json);
         }
@@ -35,5 +44,125 @@ public class RolladeckClient : IDisposable
         }
     }
 
+    // ── Account sync ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Exchange a 6-char link code for a persistent plugin token.
+    /// Returns the token string on success, null on failure.
+    /// </summary>
+    public async Task<string?> ExchangeLinkCodeAsync(string code, string instanceLabel)
+    {
+        try
+        {
+            var body    = JsonConvert.SerializeObject(new { code, instanceLabel });
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            using var response = await _httpClient.PostAsync(ExchangeUrl, content).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                var err = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                Plugin.Log.Warning("Link code exchange failed ({Status}): {Body}", (int)response.StatusCode, err);
+                return null;
+            }
+
+            var json   = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            var result = JsonConvert.DeserializeObject<Dictionary<string, string>>(json);
+            return result?.GetValueOrDefault("token");
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("ExchangeLinkCodeAsync failed: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Fetch the user's web favorites as two lists of Firestore doc IDs.
+    /// Returns null on failure.
+    /// </summary>
+    public async Task<PluginFavoritesResponse?> GetFavoritesAsync(string pluginToken, bool enriched = false)
+    {
+        try
+        {
+            var url = enriched ? FavoritesUrl + "?enriched=true" : FavoritesUrl;
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Add("X-Plugin-Token", pluginToken);
+
+            using var response = await _httpClient.SendAsync(req).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                Plugin.Log.Warning("GetFavorites failed: {Status}", (int)response.StatusCode);
+                return null;
+            }
+
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return JsonConvert.DeserializeObject<PluginFavoritesResponse>(json);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("GetFavoritesAsync failed: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Add or remove one Firestore doc ID from the user's web favorites.
+    /// </summary>
+    public async Task<bool> SyncFavoriteAsync(string pluginToken, string id, bool add)
+    {
+        try
+        {
+            var body    = JsonConvert.SerializeObject(new { id, add });
+            var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, SyncFavUrl);
+            req.Content = content;
+            req.Headers.Add("X-Plugin-Token", pluginToken);
+
+            using var response = await _httpClient.SendAsync(req).ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("SyncFavoriteAsync failed: {Message}", ex.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Revoke this plugin install's token (self-unlink).
+    /// </summary>
+    public async Task<bool> UnlinkAsync(string pluginToken)
+    {
+        try
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, UnlinkUrl);
+            req.Headers.Add("X-Plugin-Token", pluginToken);
+            req.Content = new StringContent("{}", Encoding.UTF8, "application/json");
+
+            using var response = await _httpClient.SendAsync(req).ConfigureAwait(false);
+            return response.IsSuccessStatusCode;
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("UnlinkAsync failed: {Message}", ex.Message);
+            return false;
+        }
+    }
+
     public void Dispose() => _httpClient.Dispose();
+}
+
+// ── Response types ────────────────────────────────────────────────────────
+
+public class FavoriteEntry
+{
+    [JsonProperty("id")]   public string? Id   { get; set; }
+    [JsonProperty("name")] public string? Name { get; set; }
+}
+
+public class PluginFavoritesResponse
+{
+    [JsonProperty("djs")]    public List<FavoriteEntry> Djs    { get; set; } = new();
+    [JsonProperty("venues")] public List<FavoriteEntry> Venues { get; set; } = new();
 }

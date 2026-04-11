@@ -65,7 +65,9 @@ curl https://us-central1-xiv-rolladeck.cloudfunctions.net/apiLiveDjs
       "zone": null,
       "coordinates": null,
       "viewerCount": 42,
-      "streamTitle": "🎵 DJ Neon @ The Crystal Lounge | Crystal | LB W12 P8"
+      "streamTitle": "🎵 DJ Neon @ The Crystal Lounge | Crystal | LB W12 P8",
+      "djId": "dj-1769141951305",
+      "venueId": "venue-1769732219724"
     }
   ]
 }
@@ -122,6 +124,8 @@ curl https://us-central1-xiv-rolladeck.cloudfunctions.net/apiLiveDjs
 | `coordinates` | string | Open-world coordinates (e.g. `"15, 30"`) | Yes |
 | `viewerCount` | number | Current Twitch viewer count | No |
 | `streamTitle` | string | Current Twitch stream title | Yes |
+| `djId` | string | Firestore doc ID for the DJ (e.g. `"dj-1769141951305"`). Used for account sync. | Yes |
+| `venueId` | string | Firestore doc ID for the matched venue (e.g. `"venue-1769732219724"`). `null` if no venue matched. | Yes |
 
 ---
 
@@ -179,6 +183,8 @@ public class LiveDJ
     [JsonProperty("coordinates")]  public string? Coordinates { get; set; }
     [JsonProperty("viewerCount")]  public int ViewerCount { get; set; }
     [JsonProperty("streamTitle")]  public string? StreamTitle { get; set; }
+    [JsonProperty("djId")]         public string? DjId { get; set; }
+    [JsonProperty("venueId")]      public string? VenueId { get; set; }
 }
 
 public class LiveDJsResponse
@@ -281,6 +287,7 @@ public void TeleportToDJ(LiveDJ dj)
 
 | Version | Date | Changes |
 |---------|------|---------|
+| 1.4 | 2026-04-08 | Added `djId`, `venueId` — Firestore doc IDs for plugin account sync |
 | 1.3 | 2026-03-28 | Added `djBannerUrl`, `venueBannerUrl`, `venueLogoUrl` (with site logo fallback) |
 | 1.2 | 2026-03-01 | Added `avatarSmall`, `viewerCount`, `streamTitle` |
 | 1.1 | 2026-03-01 | Added `slug`, `district`, `ward`, `plot`, `lifestream`, `locationType`, `cityState`, `zone`, `coordinates`, `count` |
@@ -315,4 +322,6 @@ Core fields:
   venueLogoUrl    — venue logo (falls back to site logo; null if no venue)
   venueBannerUrl  — venue banner (null if none or no venue)
   viewerCount     — current viewer count
+  djId            — Firestore doc ID for account sync (null if DJ not in Rolladeck)
+  venueId         — Firestore doc ID for account sync (null if no matched venue)
 ```

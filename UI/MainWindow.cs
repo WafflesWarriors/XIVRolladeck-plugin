@@ -201,8 +201,7 @@ public class MainWindow : Window, IDisposable
         if (ImGui.InputText("##SearchBar", ref search, 100))
         {
             _config.SearchTerm = search;
-            _plugin.SaveConfig();
-            _plugin.RefreshNow();
+            _refresh.ReprocessCurrentData();
         }
 
         if (string.IsNullOrEmpty(search) && !ImGui.IsItemActive())
@@ -221,8 +220,7 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Button("X", new Vector2(clearButtonWidth, 0)))
             {
                 _config.SearchTerm = "";
-                _plugin.SaveConfig();
-                _plugin.RefreshNow();
+                _refresh.ReprocessCurrentData();
             }
         }
         else
@@ -241,12 +239,15 @@ public class MainWindow : Window, IDisposable
 
         ImGui.SameLine(0, spacing);
 
+        bool lifestreamAvail = _lifestream.IsAvailable();
+        if (!lifestreamAvail) ImGui.BeginDisabled();
         ImGui.PushFont(UiBuilder.IconFont);
         if (ImGui.Button($"{FontAwesomeIcon.AddressBook.ToIconString()}##openAddressBook"))
             _lifestream.TryOpenAddressBook();
         ImGui.PopFont();
-        if (ImGui.IsItemHovered())
-            ImGui.SetTooltip("Open Address Book");
+        if (!lifestreamAvail) ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(lifestreamAvail ? "Open Address Book" : "Requires Lifestream plugin");
 
         ImGui.EndGroup();
     }
@@ -269,13 +270,13 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Saved DJs"))
+            if (ImGui.BeginTabItem(_config.IsLinked ? "Fav DJs" : "Saved DJs"))
             {
                 DrawSavedDjsTab();
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Saved Venues"))
+            if (ImGui.BeginTabItem(_config.IsLinked ? "Fav Venues" : "Saved Venues"))
             {
                 DrawSavedVenuesTab();
                 ImGui.EndTabItem();
@@ -330,7 +331,7 @@ public class MainWindow : Window, IDisposable
                 _config.SelectedDataCenter = "";
                 _config.SelectedWorld      = "";
                 _plugin.SaveConfig();
-                _plugin.RefreshNow();
+                _refresh.ReprocessCurrentData();
             }
             ImGui.Separator();
             foreach (var (region, dcs) in RegionData.Regions)
@@ -343,7 +344,7 @@ public class MainWindow : Window, IDisposable
                         _config.SelectedDataCenter = dc;
                         _config.SelectedWorld      = "";
                         _plugin.SaveConfig();
-                        _plugin.RefreshNow();
+                        _refresh.ReprocessCurrentData();
                     }
                 }
             }
@@ -384,6 +385,7 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Selectable("Alphabetical",         sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
             if (ImGui.Selectable("By Datacenter",        sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
             if (ImGui.Selectable("Nearest to me",        sortMode == DjSortMode.Proximity))    { sortMode = DjSortMode.Proximity;    onSortChanged(); }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sorts by proximity to your current housing plot.\nHas no effect outside housing areas.");
             ImGui.EndPopup();
         }
 
@@ -619,7 +621,7 @@ public class MainWindow : Window, IDisposable
                 _config.SelectedDataCenter = "";
                 _config.SelectedWorld      = "";
                 _plugin.SaveConfig();
-                _plugin.RefreshNow();
+                _refresh.ReprocessCurrentData();
             }
             ImGui.Separator();
             foreach (var (region, dcs) in RegionData.Regions)
@@ -632,7 +634,7 @@ public class MainWindow : Window, IDisposable
                         _config.SelectedDataCenter = dc;
                         _config.SelectedWorld      = "";
                         _plugin.SaveConfig();
-                        _plugin.RefreshNow();
+                        _refresh.ReprocessCurrentData();
                     }
                 }
             }
@@ -670,6 +672,7 @@ public class MainWindow : Window, IDisposable
             if (ImGui.Selectable("Alphabetical",          sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
             if (ImGui.Selectable("By Datacenter",         sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
             if (ImGui.Selectable("Nearest to me",         sortMode == DjSortMode.Proximity))    { sortMode = DjSortMode.Proximity;    onSortChanged(); }
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sorts by proximity to your current housing plot.\nHas no effect outside housing areas.");
             ImGui.EndPopup();
         }
 

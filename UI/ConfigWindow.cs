@@ -1,8 +1,10 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using XIVRolladeck.Api;
 using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
@@ -11,16 +13,27 @@ namespace XIVRolladeck.UI;
 
 public class ConfigWindow : Window
 {
-    private readonly Configuration     _config;
-    private readonly Plugin            _plugin;
+    private readonly Configuration       _config;
+    private readonly Plugin              _plugin;
     private readonly NotificationManager _notifications;
-    private readonly FavoritesManager  _favorites;
-    private readonly RefreshController _refresh;
-    private readonly IPCLifestream     _lifestream;
+    private readonly FavoritesManager    _favorites;
+    private readonly RefreshController   _refresh;
+    private readonly IPCLifestream       _lifestream;
+    private readonly RolladeckClient     _client;
+
+    // Account tab state
+    private string _linkCodeInput  = "";
+    private string _instanceLabel  = "";
+    private bool   _labelOverridden = false;   // true once the user edits the label field
+    private string _accountStatus  = "";       // feedback text shown below the button
+    private bool   _accountBusy    = false;    // prevents double-clicks during async work
+    private bool   _syncBusy       = false;
+    private string _syncStatus     = "";
 
     public ConfigWindow(Plugin plugin, Configuration config, NotificationManager notifications,
-                        FavoritesManager favorites, RefreshController refresh, IPCLifestream lifestream)
-        : base("XIV Rolladeck Configuration", ImGuiWindowFlags.NoCollapse)
+                        FavoritesManager favorites, RefreshController refresh, IPCLifestream lifestream,
+                        RolladeckClient client)
+        : base("XIV Rolladeck Configuration")
     {
         _plugin        = plugin;
         _config        = config;
@@ -28,6 +41,7 @@ public class ConfigWindow : Window
         _favorites     = favorites;
         _refresh       = refresh;
         _lifestream    = lifestream;
+        _client        = client;
 
         SizeConstraints = new WindowSizeConstraints
         {
@@ -48,6 +62,10 @@ public class ConfigWindow : Window
         {
             if (ImGui.BeginTabItem("General")) { DrawGeneralTab(); ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("Filters")) { DrawFiltersTab(); ImGui.EndTabItem(); }
+            if (_config.EnableAccountLinking)
+            {
+                if (ImGui.BeginTabItem("Account")) { DrawAccountTab(); ImGui.EndTabItem(); }
+            }
             if (ImGui.BeginTabItem("Debug"))   { DrawDebugTab();   ImGui.EndTabItem(); }
             if (ImGui.BeginTabItem("About"))   { DrawAboutTab();   ImGui.EndTabItem(); }
             ImGui.EndTabBar();
@@ -90,6 +108,10 @@ public class ConfigWindow : Window
         if (ImGui.Checkbox("Open streams via Rolladeck watch page", ref useRolladeck))
         { _config.UseRolladeckWatchPage = useRolladeck; _plugin.SaveConfig(); }
 
+        bool notifyCopy = _config.NotifyCopyAddress;
+        if (ImGui.Checkbox("Show toast when copying an address", ref notifyCopy))
+        { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
+
         ImGui.Spacing();
         SectionHeader("Notifications");
 
@@ -100,10 +122,6 @@ public class ConfigWindow : Window
         bool notifyVenue = _config.NotifyVenueLive;
         if (ImGui.Checkbox("Notify when a saved venue opens", ref notifyVenue))
         { _config.NotifyVenueLive = notifyVenue; _plugin.SaveConfig(); }
-
-        bool notifyCopy = _config.NotifyCopyAddress;
-        if (ImGui.Checkbox("Show toast when copying an address", ref notifyCopy))
-        { _config.NotifyCopyAddress = notifyCopy; _plugin.SaveConfig(); }
 
         ImGui.Spacing();
         SectionHeader("Venue Detection");
@@ -164,9 +182,9 @@ public class ConfigWindow : Window
         if (_config.EnableAutoRefresh)
         {
             ImGui.SetNextItemWidth(140f);
-            var interval = _config.AutoRefreshIntervalSeconds;
-            if (ImGui.SliderInt("Refresh interval (sec)", ref interval, 30, 600))
-            { _config.AutoRefreshIntervalSeconds = interval; _plugin.SaveConfig(); }
+            var intervalMin = Math.Max(1, _config.AutoRefreshIntervalSeconds / 60);
+            if (ImGui.SliderInt("Refresh interval (min)", ref intervalMin, 1, 10))
+            { _config.AutoRefreshIntervalSeconds = intervalMin * 60; _plugin.SaveConfig(); }
         }
     }
 
@@ -177,15 +195,192 @@ public class ConfigWindow : Window
         ImGui.Spacing();
     }
 
+    // ── Account tab ──────────────────────────────────────────────────────────
+
+    private void DrawAccountTab()
+    {
+        ImGui.Spacing();
+        SectionHeader("XIVRollaDeck.com Account");
+
+        ImGui.TextWrapped("Link your web account to sync your saved DJs and venues across devices. " +
+                          "Get a link code from the Dashboard → Settings tab on XIVRollaDeck.com.");
+        ImGui.Spacing();
+
+        if (_config.IsLinked)
+        {
+            DrawLinkedState();
+        }
+        else
+        {
+            DrawUnlinkedState();
+        }
+
+        if (!string.IsNullOrEmpty(_accountStatus))
+        {
+            ImGui.Spacing();
+            ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), _accountStatus);
+        }
+    }
+
+    private void DrawLinkedState()
+    {
+        ImGui.TextColored(new Vector4(0.2f, 0.9f, 0.4f, 1f), "✓ Linked to XIVRollaDeck.com");
+        ImGui.Spacing();
+        ImGui.TextDisabled("Your saved DJs and venues sync with your web account.");
+        ImGui.Spacing();
+
+        // Last synced line
+        if (_favorites.LastSynced.HasValue)
+            ImGui.TextDisabled($"Last synced: {SyncTimeAgo(_favorites.LastSynced.Value)}");
+        else
+            ImGui.TextDisabled("Not yet synced this session.");
+        ImGui.Spacing();
+
+        bool busy = _accountBusy || _syncBusy;
+        if (busy) ImGui.BeginDisabled();
+
+        if (ImGui.Button("Sync Now"))
+            Plugin.Framework.RunOnTick(() => _ = DoSyncNowAsync());
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip("Pull your latest favourites from XIVRollaDeck.com");
+
+        if (!string.IsNullOrEmpty(_syncStatus))
+        {
+            ImGui.SameLine();
+            ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.5f, 1f), _syncStatus);
+        }
+
+        ImGui.Spacing();
+
+        bool ctrlHeld = ImGui.GetIO().KeyCtrl;
+        if (!ctrlHeld) ImGui.BeginDisabled();
+        if (ImGui.Button("Unlink This Install"))
+            Plugin.Framework.RunOnTick(() => _ = DoUnlinkAsync());
+        if (!ctrlHeld) ImGui.EndDisabled();
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(ctrlHeld
+                ? "Click to unlink. Your web favorites are kept — only this link is removed."
+                : "Hold Ctrl and click to unlink this install.");
+
+        if (busy) ImGui.EndDisabled();
+    }
+
+    private static string SyncTimeAgo(DateTime time)
+    {
+        var secs = (int)(DateTime.Now - time).TotalSeconds;
+        if (secs < 60)   return "just now";
+        if (secs < 3600) return $"{secs / 60}m ago";
+        return $"{secs / 3600}h ago";
+    }
+
+    private async System.Threading.Tasks.Task DoSyncNowAsync()
+    {
+        _syncBusy   = true;
+        _syncStatus = "";
+
+        await _favorites.SyncFromWebAsync().ConfigureAwait(false);
+        _refresh.ReprocessCurrentData();
+
+        _syncStatus = "✓ Synced";
+        _syncBusy   = false;
+
+        await System.Threading.Tasks.Task.Delay(3000).ConfigureAwait(false);
+        _syncStatus = "";
+    }
+
+    private void DrawUnlinkedState()
+    {
+        // Auto-fill the label from the character name unless the user has typed something
+        if (!_labelOverridden)
+        {
+            var charName = Plugin.ObjectTable.LocalPlayer?.Name.ToString() ?? "";
+            if (!string.IsNullOrEmpty(charName) && _instanceLabel != charName)
+                _instanceLabel = charName;
+        }
+
+        ImGui.SetNextItemWidth(120f);
+        if (ImGui.InputText("Link Code", ref _linkCodeInput, 6))
+            _linkCodeInput = _linkCodeInput.ToUpperInvariant();
+
+        ImGui.Spacing();
+
+        ImGui.SetNextItemWidth(220f);
+        if (ImGui.InputText("Label for this install", ref _instanceLabel, 64))
+            _labelOverridden = true;
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("A name to identify this game install on the web dashboard " +
+                             "(e.g. \"Main Account\" or your character name).");
+
+        ImGui.Spacing();
+
+        bool canLink = _linkCodeInput.Length == 6 && !_accountBusy;
+        if (!canLink) ImGui.BeginDisabled();
+
+        if (ImGui.Button("Link Account"))
+            Plugin.Framework.RunOnTick(() => _ = DoLinkAsync());
+
+        if (!canLink) ImGui.EndDisabled();
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(_linkCodeInput.Length < 6
+                ? "Enter the 6-character code from XIVRollaDeck.com first."
+                : "Link this plugin install to your XIVRollaDeck.com account.");
+    }
+
+    private async System.Threading.Tasks.Task DoLinkAsync()
+    {
+        _accountBusy   = true;
+        _accountStatus = "Linking…";
+
+        var token = await _client.ExchangeLinkCodeAsync(
+            _linkCodeInput.Trim().ToUpperInvariant(),
+            _instanceLabel.Trim()
+        ).ConfigureAwait(false);
+
+        if (token == null)
+        {
+            _accountStatus = "Failed — check the code and try again.";
+        }
+        else
+        {
+            _config.PluginToken = token;
+            _config.Save();
+            _linkCodeInput  = "";
+            _labelOverridden = false;
+            _accountStatus  = "";
+
+            // Enriched sync at link time: fetches names + creates offline stubs
+            // so the Saved tab immediately shows "here's your list".
+            await _favorites.SyncFromWebWithStubsAsync().ConfigureAwait(false);
+            _refresh.ReprocessCurrentData();
+            Plugin.Log.Information("Plugin linked and web favorites synced with stubs.");
+        }
+
+        _accountBusy = false;
+    }
+
+    private async System.Threading.Tasks.Task DoUnlinkAsync()
+    {
+        _accountBusy   = true;
+        _accountStatus = "Unlinking…";
+
+        var ok = await _client.UnlinkAsync(_config.PluginToken!).ConfigureAwait(false);
+
+        _config.PluginToken = null;
+        _config.Save();
+        _accountStatus = ok ? "" : "Unlinked locally (server call failed — token may already be revoked).";
+        _accountBusy   = false;
+
+        Plugin.Log.Information("Plugin unlinked.");
+    }
+
     // ── Filters tab ──────────────────────────────────────────────────────────
 
     private void DrawFiltersTab()
     {
         ImGui.Spacing();
-        ImGui.TextDisabled("These are applied as defaults when the plugin opens.");
-        ImGui.Spacing();
+        SectionHeader("Sort");
 
-        // Default sort
         var sortOptions = new[] { "Random (default)", "Viewers (high → low)", "Alphabetical", "By Datacenter", "Nearest to me" };
         int sortIndex = (int)_config.DefaultSortMode;
         if (ImGui.Combo("Default Sort", ref sortIndex, sortOptions, sortOptions.Length))
@@ -193,11 +388,11 @@ public class ConfigWindow : Window
             _config.DefaultSortMode = (DjSortMode)sortIndex;
             _plugin.SaveConfig();
         }
+        ImGui.TextDisabled("Saved as the default — takes effect on next open.");
 
         ImGui.Spacing();
-        ImGui.Separator();
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Location Filter");
+        SectionHeader("Location Filter");
+        ImGui.TextDisabled("Applied immediately.");
         ImGui.Spacing();
 
         // Region
@@ -283,15 +478,34 @@ public class ConfigWindow : Window
         ImGui.Spacing();
 
         if (ImGui.Button("RESET ALL FAVORITES (Keys + Cache)"))
-        {
-            _favorites.Config.SavedDjCache.Clear();
-            _favorites.Config.SavedVenueCache.Clear();
-            _favorites.Config.TrackedDjs.Clear();
-            _favorites.Config.TrackedVenues.Clear();
-            _favorites.Config.Save();
-        }
+            ImGui.OpenPopup("ConfirmResetFavorites");
         ImGui.SameLine();
         ImGui.TextDisabled("Clears tracked keys + offline cache");
+
+        ImGui.SetNextWindowPos(ImGui.GetMainViewport().GetCenter(), ImGuiCond.Always, new Vector2(0.5f, 0.5f));
+        if (ImGui.BeginPopupModal("ConfirmResetFavorites", ImGuiWindowFlags.AlwaysAutoResize))
+        {
+            ImGui.TextUnformatted("This will permanently clear all saved DJs, venues,");
+            ImGui.TextUnformatted("and the offline cache. This cannot be undone.");
+            ImGui.Spacing();
+            ImGui.Separator();
+            ImGui.Spacing();
+
+            if (ImGui.Button("Yes, reset everything", new Vector2(160, 0)))
+            {
+                _favorites.Config.SavedDjCache.Clear();
+                _favorites.Config.SavedVenueCache.Clear();
+                _favorites.Config.TrackedDjs.Clear();
+                _favorites.Config.TrackedVenues.Clear();
+                _favorites.Config.Save();
+                ImGui.CloseCurrentPopup();
+            }
+            ImGui.SameLine();
+            if (ImGui.Button("Cancel", new Vector2(80, 0)))
+                ImGui.CloseCurrentPopup();
+
+            ImGui.EndPopup();
+        }
 
         ImGui.Spacing();
         ImGui.Separator();
@@ -435,7 +649,7 @@ public class ConfigWindow : Window
 
         ImGui.Spacing();
 
-        if (ImGui.Button("xivrolladeck.com"))
+        if (ImGui.Button("XIVRollaDeck.com"))
             Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
 
         ImGui.Spacing();
