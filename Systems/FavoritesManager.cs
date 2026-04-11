@@ -9,13 +9,13 @@ namespace XIVRolladeck.Systems;
 
 public sealed class FavoritesManager
 {
-    private readonly Configuration    _config;
-    private readonly RolladeckClient  _client;
-    public  Configuration Config => _config;
+    private readonly Configuration _config;
+    private readonly RolladeckClient _client;
+    public Configuration Config => _config;
 
     // In-memory set of Firestore doc IDs synced from the web (populated on startup when linked).
     // These are the source of truth for IsTracked() in linked mode.
-    private HashSet<string> _webDjIds    = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _webDjIds = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _webVenueIds = new(StringComparer.OrdinalIgnoreCase);
 
     public FavoritesManager(Configuration config, RolladeckClient client)
@@ -47,7 +47,7 @@ public sealed class FavoritesManager
             return;
         }
 
-        _webDjIds    = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
+        _webDjIds = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
                                            StringComparer.OrdinalIgnoreCase);
         _webVenueIds = new HashSet<string>(favs.Venues.Where(e => e.Id != null).Select(e => e.Id!),
                                            StringComparer.OrdinalIgnoreCase);
@@ -81,7 +81,7 @@ public sealed class FavoritesManager
             return;
         }
 
-        _webDjIds    = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
+        _webDjIds = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
                                            StringComparer.OrdinalIgnoreCase);
         _webVenueIds = new HashSet<string>(favs.Venues.Where(e => e.Id != null).Select(e => e.Id!),
                                            StringComparer.OrdinalIgnoreCase);
@@ -163,16 +163,28 @@ public sealed class FavoritesManager
     {
         if (_config.IsLinked && dj.DjId != null)
         {
-            var adding = !_webDjIds.Contains(dj.DjId);
+            var legacyKey = GetDjKey(dj);
+            var inWeb = _webDjIds.Contains(dj.DjId);
+            var inLegacy = _config.TrackedDjs.Contains(legacyKey, StringComparer.OrdinalIgnoreCase);
+
+            // Determine action: adding only if not in EITHER system
+            var adding = !inWeb && !inLegacy;
+
             if (adding)
             {
+                // Add to web
                 _webDjIds.Add(dj.DjId);
                 _config.SavedDjCache[dj.DjId] = dj;
             }
             else
             {
+                // Remove from both web and legacy systems
                 _webDjIds.Remove(dj.DjId);
                 _config.SavedDjCache.Remove(dj.DjId);
+
+                // Clean up legacy entry if it exists (handles pre-sync locally-favorited DJs)
+                if (inLegacy)
+                    _config.TrackedDjs.RemoveAll(x => string.Equals(x, legacyKey, StringComparison.OrdinalIgnoreCase));
             }
             _config.Save();
 
@@ -200,16 +212,28 @@ public sealed class FavoritesManager
     {
         if (_config.IsLinked && venue.VenueId != null)
         {
-            var adding = !_webVenueIds.Contains(venue.VenueId);
+            var legacyKey = GetVenueKey(venue);
+            var inWeb = _webVenueIds.Contains(venue.VenueId);
+            var inLegacy = _config.TrackedVenues.Contains(legacyKey, StringComparer.OrdinalIgnoreCase);
+
+            // Determine action: adding only if not in EITHER system
+            var adding = !inWeb && !inLegacy;
+
             if (adding)
             {
+                // Add to web
                 _webVenueIds.Add(venue.VenueId);
                 _config.SavedVenueCache[venue.VenueId] = venue;
             }
             else
             {
+                // Remove from both web and legacy systems
                 _webVenueIds.Remove(venue.VenueId);
                 _config.SavedVenueCache.Remove(venue.VenueId);
+
+                // Clean up legacy entry if it exists (handles pre-sync locally-favorited venues)
+                if (inLegacy)
+                    _config.TrackedVenues.RemoveAll(x => string.Equals(x, legacyKey, StringComparison.OrdinalIgnoreCase));
             }
             _config.Save();
 
@@ -234,8 +258,8 @@ public sealed class FavoritesManager
 
     // ── Saved-tab helpers ─────────────────────────────────────────────────
 
-    public Dictionary<string, LiveDJ> SavedDjCache    => _config.SavedDjCache;
-    public Dictionary<string, Venue>  SavedVenueCache => _config.SavedVenueCache;
+    public Dictionary<string, LiveDJ> SavedDjCache => _config.SavedDjCache;
+    public Dictionary<string, Venue> SavedVenueCache => _config.SavedVenueCache;
 
     public IReadOnlyList<LiveDJ> GetTrackedLiveDjs(IReadOnlyList<LiveDJ> liveDjs)
         => liveDjs.Where(IsTracked).ToList();
@@ -249,7 +273,7 @@ public sealed class FavoritesManager
     public IReadOnlyList<Venue> GetTrackedVenues(IReadOnlyList<Venue> allVenues)
         => allVenues.Where(IsTracked).ToList();
 
-    public IReadOnlyList<string> GetTrackedDjKeys()    => _config.TrackedDjs;
+    public IReadOnlyList<string> GetTrackedDjKeys() => _config.TrackedDjs;
     public IReadOnlyList<string> GetTrackedVenueKeys() => _config.TrackedVenues;
 
     // ── Key helpers ───────────────────────────────────────────────────────
@@ -284,11 +308,11 @@ public sealed class FavoritesManager
 
         var venue = new Venue
         {
-            Name       = dj.VenueName,
+            Name = dj.VenueName,
             RawAddress = dj.Address ?? "",
-            Dj         = dj,
-            Ward       = dj.Ward,
-            Plot       = dj.Plot
+            Dj = dj,
+            Ward = dj.Ward,
+            Plot = dj.Plot
         };
 
         if (Enum.TryParse<HousingZone>(dj.District ?? "", true, out var zone))
