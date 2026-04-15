@@ -1,6 +1,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Textures;
 using Dalamud.Plugin.Services;
@@ -36,6 +37,9 @@ public sealed class HousingDetector : IDisposable
     private readonly Configuration        _config;
     private readonly IPluginLog           _log;
 
+    private readonly DalamudLinkPayload _chatLinkPayload;
+    private string _pendingLinkUrl = "";
+
     public PlayerLocation? CurrentPlayerLocation { get; private set; }
     private DateTime _locationRefreshAt = DateTime.MinValue;
 
@@ -64,6 +68,8 @@ public sealed class HousingDetector : IDisposable
         _config        = config;
         _log           = log;
 
+        _chatLinkPayload = chatGui.AddChatLinkHandler(1001, (_, __) => Dalamud.Utility.Util.OpenLink(_pendingLinkUrl));
+
         _clientState.TerritoryChanged += OnTerritoryChanged;
         _framework.Update             += OnFrameworkUpdate;
     }
@@ -72,6 +78,7 @@ public sealed class HousingDetector : IDisposable
     {
         _clientState.TerritoryChanged -= OnTerritoryChanged;
         _framework.Update             -= OnFrameworkUpdate;
+        _chatGui.RemoveChatLinkHandler(1001);
     }
 
     // ── Territory change ─────────────────────────────────────────────────────
@@ -279,10 +286,13 @@ public sealed class HousingDetector : IDisposable
         // Chat line
         if (_config.HousingChatMessage)
         {
-            var chatText = $"{dj.DjName} is {where} {url}";
+            _pendingLinkUrl = url;
             var msg = new SeStringBuilder()
                 .AddUiForeground("[XIV Rolladeck] ", 62)
-                .AddText(chatText)
+                .AddText($"{dj.DjName} is {where} ")
+                .Add(_chatLinkPayload)
+                .AddUiForeground(url, 37)
+                .Add(RawPayload.LinkTerminator)
                 .Build();
 
             _chatGui.Print(new XivChatEntry

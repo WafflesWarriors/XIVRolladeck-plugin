@@ -305,8 +305,10 @@ public class MainWindow : Window, IDisposable
         const float btnSpacing = 4f;
         const float iconBtnW   = 24f;
 
-        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter);
-        string dcLabel   = hasDcFilter ? _config.SelectedDataCenter! : "All DCs";
+        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
+        string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
+                         : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
+                         : "All DCs";
         float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
 
         float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
@@ -328,6 +330,7 @@ public class MainWindow : Window, IDisposable
         {
             if (ImGui.Selectable("All DCs", !hasDcFilter))
             {
+                _config.SelectedRegion     = "";
                 _config.SelectedDataCenter = "";
                 _config.SelectedWorld      = "";
                 _plugin.SaveConfig();
@@ -337,10 +340,19 @@ public class MainWindow : Window, IDisposable
             foreach (var (region, dcs) in RegionData.Regions)
             {
                 ImGui.TextDisabled(region);
+                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
+                {
+                    _config.SelectedRegion     = region;
+                    _config.SelectedDataCenter = "";
+                    _config.SelectedWorld      = "";
+                    _plugin.SaveConfig();
+                    _refresh.ReprocessCurrentData();
+                }
                 foreach (var dc in dcs.Keys)
                 {
-                    if (ImGui.Selectable($"  {dc}", _config.SelectedDataCenter == dc))
+                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
                     {
+                        _config.SelectedRegion     = "";
                         _config.SelectedDataCenter = dc;
                         _config.SelectedWorld      = "";
                         _plugin.SaveConfig();
@@ -601,8 +613,10 @@ public class MainWindow : Window, IDisposable
         const float btnSpacing = 4f;
         const float iconBtnW   = 24f;
 
-        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter);
-        string dcLabel   = hasDcFilter ? _config.SelectedDataCenter! : "All DCs";
+        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
+        string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
+                         : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
+                         : "All DCs";
         float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
 
         float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
@@ -618,6 +632,7 @@ public class MainWindow : Window, IDisposable
         {
             if (ImGui.Selectable("All DCs", !hasDcFilter))
             {
+                _config.SelectedRegion     = "";
                 _config.SelectedDataCenter = "";
                 _config.SelectedWorld      = "";
                 _plugin.SaveConfig();
@@ -627,10 +642,19 @@ public class MainWindow : Window, IDisposable
             foreach (var (region, dcs) in RegionData.Regions)
             {
                 ImGui.TextDisabled(region);
+                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
+                {
+                    _config.SelectedRegion     = region;
+                    _config.SelectedDataCenter = "";
+                    _config.SelectedWorld      = "";
+                    _plugin.SaveConfig();
+                    _refresh.ReprocessCurrentData();
+                }
                 foreach (var dc in dcs.Keys)
                 {
-                    if (ImGui.Selectable($"  {dc}", _config.SelectedDataCenter == dc))
+                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
                     {
+                        _config.SelectedRegion     = "";
                         _config.SelectedDataCenter = dc;
                         _config.SelectedWorld      = "";
                         _plugin.SaveConfig();
