@@ -1,35 +1,188 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
+using XIVRolladeck.Api;
 using XIVRolladeck.Types;
 
 namespace XIVRolladeck.Systems;
 
 public sealed class FavoritesManager
 {
-    private readonly Configuration _config;
-    public Configuration Config => _config;
+    private readonly Configuration    _config;
+    private readonly RolladeckClient  _client;
+    public  Configuration Config => _config;
 
+    // In-memory set of Firestore doc IDs synced from the web (populated on startup when linked).
+    // These are the source of truth for IsTracked() in linked mode.
+    private HashSet<string> _webDjIds    = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _webVenueIds = new(StringComparer.OrdinalIgnoreCase);
 
-    public FavoritesManager(Configuration config)
+    public FavoritesManager(Configuration config, RolladeckClient client)
     {
         _config = config;
+        _client = client;
     }
 
-    public bool IsTracked(LiveDJ dj) => _config.TrackedDjs.Contains(GetDjKey(dj), StringComparer.OrdinalIgnoreCase);
+    // ── Linked-mode state ─────────────────────────────────────────────────
 
-    public bool IsTracked(Venue venue) => _config.TrackedVenues.Contains(GetVenueKey(venue), StringComparer.OrdinalIgnoreCase);
+    public DateTime? LastSynced { get; private set; }
 
-    public Dictionary<string, LiveDJ> SavedDjCache => _config.SavedDjCache;
-    public Dictionary<string, Venue> SavedVenueCache => _config.SavedVenueCache;
+    /// <summary>
+    /// Called on startup when IsLinked. Fetches the user's web favorites and applies them.
+    /// Any locally-tracked keys are superseded — the web is the source of truth.
+    /// </summary>
+    /// <summary>
+    /// Lightweight sync — updates the in-memory ID sets only.
+    /// Called on startup and periodic refresh. No batch Firestore reads (~2 reads total).
+    /// </summary>
+    public async Task SyncFromWebAsync()
+    {
+        if (!_config.IsLinked) return;
 
+        var favs = await _client.GetFavoritesAsync(_config.PluginToken!).ConfigureAwait(false);
+        if (favs == null)
+        {
+            Plugin.Log.Warning("FavoritesManager: failed to fetch web favorites — using local cache.");
+            return;
+        }
 
+        _webDjIds    = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
+                                           StringComparer.OrdinalIgnoreCase);
+        _webVenueIds = new HashSet<string>(favs.Venues.Where(e => e.Id != null).Select(e => e.Id!),
+                                           StringComparer.OrdinalIgnoreCase);
+
+        // Prune stale stubs: Firestore-ID-keyed cache entries no longer in web favorites.
+        // Name-keyed entries (unlinked mode, e.g. "dj:eggoless") are left untouched.
+        foreach (var key in _config.SavedDjCache.Keys.ToList())
+            if (key.StartsWith("dj-", StringComparison.OrdinalIgnoreCase) && !_webDjIds.Contains(key))
+                _config.SavedDjCache.Remove(key);
+        foreach (var key in _config.SavedVenueCache.Keys.ToList())
+            if (key.StartsWith("venue-", StringComparison.OrdinalIgnoreCase) && !_webVenueIds.Contains(key))
+                _config.SavedVenueCache.Remove(key);
+
+        LastSynced = DateTime.Now;
+        Plugin.Log.Debug("FavoritesManager: synced {DjCount} DJs, {VenueCount} venues from web.",
+                         _webDjIds.Count, _webVenueIds.Count);
+    }
+
+    /// <summary>
+    /// Enriched sync — updates ID sets AND creates offline stubs so the Saved tab
+    /// immediately shows all favorites by name. Called once at link time only (~16 reads).
+    /// </summary>
+    public async Task SyncFromWebWithStubsAsync()
+    {
+        if (!_config.IsLinked) return;
+
+        var favs = await _client.GetFavoritesAsync(_config.PluginToken!, enriched: true).ConfigureAwait(false);
+        if (favs == null)
+        {
+            Plugin.Log.Warning("FavoritesManager: failed to fetch enriched web favorites.");
+            return;
+        }
+
+        _webDjIds    = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
+                                           StringComparer.OrdinalIgnoreCase);
+        _webVenueIds = new HashSet<string>(favs.Venues.Where(e => e.Id != null).Select(e => e.Id!),
+                                           StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in favs.Djs)
+        {
+            if (entry.Id == null || entry.Name == null) continue;
+            if (!_config.SavedDjCache.ContainsKey(entry.Id))
+                _config.SavedDjCache[entry.Id] = new LiveDJ { DjId = entry.Id, DjName = entry.Name };
+        }
+        foreach (var entry in favs.Venues)
+        {
+            if (entry.Id == null || entry.Name == null) continue;
+            if (!_config.SavedVenueCache.ContainsKey(entry.Id))
+                _config.SavedVenueCache[entry.Id] = new Venue(entry.Name, "", new LiveDJ { VenueId = entry.Id });
+        }
+
+        LastSynced = DateTime.Now;
+        Plugin.Log.Debug("FavoritesManager: enriched sync — {DjCount} DJs, {VenueCount} venues, stubs created.",
+                         _webDjIds.Count, _webVenueIds.Count);
+    }
+
+    /// <summary>
+    /// After a live DJ list refresh, update SavedDjCache for any web-favorited DJs that are
+    /// now live (so they show in the Saved tab even if they later go offline).
+    /// </summary>
+    public void ReconcileLiveDJsWithWebFavorites(IReadOnlyList<LiveDJ> liveDjs)
+    {
+        if (!_config.IsLinked) return;
+
+        foreach (var dj in liveDjs)
+        {
+            if (dj.DjId == null || !_webDjIds.Contains(dj.DjId)) continue;
+            // Cache under the Firestore ID so offline display works
+            _config.SavedDjCache[dj.DjId] = dj;
+        }
+    }
+
+    public void ReconcileLiveVenuesWithWebFavorites(IReadOnlyList<Venue> liveVenues)
+    {
+        if (!_config.IsLinked) return;
+
+        foreach (var venue in liveVenues)
+        {
+            if (venue.VenueId == null || !_webVenueIds.Contains(venue.VenueId)) continue;
+            _config.SavedVenueCache[venue.VenueId] = venue;
+        }
+    }
+
+    // ── IsTracked ─────────────────────────────────────────────────────────
+
+    public bool IsTracked(LiveDJ dj)
+    {
+        if (_config.IsLinked)
+        {
+            // Primary: Firestore ID match against web favorites
+            if (dj.DjId != null && _webDjIds.Contains(dj.DjId))
+                return true;
+            // Fallback: name-based key (catches DJs seen before linking was enabled)
+            return _config.TrackedDjs.Contains(GetDjKey(dj), StringComparer.OrdinalIgnoreCase);
+        }
+        return _config.TrackedDjs.Contains(GetDjKey(dj), StringComparer.OrdinalIgnoreCase);
+    }
+
+    public bool IsTracked(Venue venue)
+    {
+        if (_config.IsLinked)
+        {
+            if (venue.VenueId != null && _webVenueIds.Contains(venue.VenueId))
+                return true;
+            return _config.TrackedVenues.Contains(GetVenueKey(venue), StringComparer.OrdinalIgnoreCase);
+        }
+        return _config.TrackedVenues.Contains(GetVenueKey(venue), StringComparer.OrdinalIgnoreCase);
+    }
+
+    // ── Toggle ────────────────────────────────────────────────────────────
 
     public void ToggleDj(LiveDJ dj)
     {
-        var key = GetDjKey(dj);
+        if (_config.IsLinked && dj.DjId != null)
+        {
+            var adding = !_webDjIds.Contains(dj.DjId);
+            if (adding)
+            {
+                _webDjIds.Add(dj.DjId);
+                _config.SavedDjCache[dj.DjId] = dj;
+            }
+            else
+            {
+                _webDjIds.Remove(dj.DjId);
+                _config.SavedDjCache.Remove(dj.DjId);
+            }
+            _config.Save();
 
-        // If already tracked → remove
+            // Fire-and-forget web sync
+            _ = _client.SyncFavoriteAsync(_config.PluginToken!, dj.DjId, adding);
+            return;
+        }
+
+        // Unlinked path (unchanged)
+        var key = GetDjKey(dj);
         if (_config.TrackedDjs.Contains(key, StringComparer.OrdinalIgnoreCase))
         {
             _config.TrackedDjs.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
@@ -37,21 +190,35 @@ public sealed class FavoritesManager
         }
         else
         {
-            // Add key
             _config.TrackedDjs.Add(key);
-
-            // Store snapshot for offline use
             SavedDjCache[key] = dj;
         }
-
         Save();
     }
 
     public void ToggleVenue(Venue venue)
     {
-        var key = GetVenueKey(venue);
+        if (_config.IsLinked && venue.VenueId != null)
+        {
+            var adding = !_webVenueIds.Contains(venue.VenueId);
+            if (adding)
+            {
+                _webVenueIds.Add(venue.VenueId);
+                _config.SavedVenueCache[venue.VenueId] = venue;
+            }
+            else
+            {
+                _webVenueIds.Remove(venue.VenueId);
+                _config.SavedVenueCache.Remove(venue.VenueId);
+            }
+            _config.Save();
 
-        // If already tracked → remove
+            _ = _client.SyncFavoriteAsync(_config.PluginToken!, venue.VenueId, adding);
+            return;
+        }
+
+        // Unlinked path (unchanged)
+        var key = GetVenueKey(venue);
         if (_config.TrackedVenues.Contains(key, StringComparer.OrdinalIgnoreCase))
         {
             _config.TrackedVenues.RemoveAll(x => string.Equals(x, key, StringComparison.OrdinalIgnoreCase));
@@ -59,46 +226,33 @@ public sealed class FavoritesManager
         }
         else
         {
-            // Add key
             _config.TrackedVenues.Add(key);
-
-            // Store snapshot for offline use
             SavedVenueCache[key] = venue;
         }
-
         Save();
     }
 
+    // ── Saved-tab helpers ─────────────────────────────────────────────────
+
+    public Dictionary<string, LiveDJ> SavedDjCache    => _config.SavedDjCache;
+    public Dictionary<string, Venue>  SavedVenueCache => _config.SavedVenueCache;
+
     public IReadOnlyList<LiveDJ> GetTrackedLiveDjs(IReadOnlyList<LiveDJ> liveDjs)
-    {
-        return liveDjs.Where(IsTracked).ToList();
-    }
+        => liveDjs.Where(IsTracked).ToList();
 
     public IReadOnlyList<Venue> GetTrackedLiveVenues(IReadOnlyList<Venue> liveVenues)
-    {
-        return liveVenues.Where(IsTracked).ToList();
-    }
+        => liveVenues.Where(IsTracked).ToList();
 
     public IReadOnlyList<LiveDJ> GetTrackedDjs(IReadOnlyList<LiveDJ> allDjs)
-    {
-        return allDjs.Where(IsTracked).ToList();
-    }
+        => allDjs.Where(IsTracked).ToList();
 
     public IReadOnlyList<Venue> GetTrackedVenues(IReadOnlyList<Venue> allVenues)
-    {
-        return allVenues.Where(IsTracked).ToList();
-    }
+        => allVenues.Where(IsTracked).ToList();
 
-    public IReadOnlyList<string> GetTrackedDjKeys()
-    {
-        return _config.TrackedDjs;
-    }
+    public IReadOnlyList<string> GetTrackedDjKeys()    => _config.TrackedDjs;
+    public IReadOnlyList<string> GetTrackedVenueKeys() => _config.TrackedVenues;
 
-    public IReadOnlyList<string> GetTrackedVenueKeys()
-    {
-        return _config.TrackedVenues;
-    }
-
+    // ── Key helpers ───────────────────────────────────────────────────────
 
     public string GetDjKey(LiveDJ dj)
     {
@@ -114,26 +268,27 @@ public sealed class FavoritesManager
     }
 
     public string GetVenueKey(Venue venue)
-    {
-        return $"venue:{Normalize(venue.World)}|{Normalize(venue.Name)}|{Normalize(venue.RawAddress)}";
-    }
+        => $"venue:{Normalize(venue.World)}|{Normalize(venue.Name)}|{Normalize(venue.RawAddress)}";
 
     /// <summary>
-    /// Returns true if the venue associated with this DJ's current gig is tracked,
-    /// without requiring the caller to manually construct a Venue object first.
+    /// Returns true if the venue associated with this DJ's current gig is tracked.
     /// </summary>
     public bool IsVenueTrackedForDj(LiveDJ dj)
     {
         if (string.IsNullOrEmpty(dj.VenueName))
             return false;
 
+        // Linked mode: check by VenueId directly
+        if (_config.IsLinked && dj.VenueId != null)
+            return _webVenueIds.Contains(dj.VenueId);
+
         var venue = new Venue
         {
-            Name = dj.VenueName,
+            Name       = dj.VenueName,
             RawAddress = dj.Address ?? "",
-            Dj = dj,
-            Ward = dj.Ward,
-            Plot = dj.Plot
+            Dj         = dj,
+            Ward       = dj.Ward,
+            Plot       = dj.Plot
         };
 
         if (Enum.TryParse<HousingZone>(dj.District ?? "", true, out var zone))
@@ -142,6 +297,8 @@ public sealed class FavoritesManager
         var key = GetVenueKey(venue);
         return SavedVenueCache.Values.Any(v => GetVenueKey(v) == key);
     }
+
+    // ── Internal ──────────────────────────────────────────────────────────
 
     private void Save()
     {
@@ -156,7 +313,6 @@ public sealed class FavoritesManager
             .ToList();
 
         // Prune cache entries whose tracking keys no longer exist.
-        // This prevents unbounded growth as DJs/venues are tracked and untracked over time.
         var djKeySet = new HashSet<string>(_config.TrackedDjs, StringComparer.OrdinalIgnoreCase);
         foreach (var key in _config.SavedDjCache.Keys.Except(djKeySet, StringComparer.OrdinalIgnoreCase).ToList())
             _config.SavedDjCache.Remove(key);
@@ -169,7 +325,5 @@ public sealed class FavoritesManager
     }
 
     private static string Normalize(string? value)
-    {
-        return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
-    }
+        => string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
 }

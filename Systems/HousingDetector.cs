@@ -1,6 +1,7 @@
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Text;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Textures;
 using Dalamud.Plugin.Services;
@@ -36,6 +37,9 @@ public sealed class HousingDetector : IDisposable
     private readonly Configuration        _config;
     private readonly IPluginLog           _log;
 
+    private readonly DalamudLinkPayload _chatLinkPayload;
+    private string _pendingLinkUrl = "";
+
     public PlayerLocation? CurrentPlayerLocation { get; private set; }
     private DateTime _locationRefreshAt = DateTime.MinValue;
 
@@ -64,6 +68,8 @@ public sealed class HousingDetector : IDisposable
         _config        = config;
         _log           = log;
 
+        _chatLinkPayload = chatGui.AddChatLinkHandler(1001, (_, __) => Dalamud.Utility.Util.OpenLink(_pendingLinkUrl));
+
         _clientState.TerritoryChanged += OnTerritoryChanged;
         _framework.Update             += OnFrameworkUpdate;
     }
@@ -72,6 +78,7 @@ public sealed class HousingDetector : IDisposable
     {
         _clientState.TerritoryChanged -= OnTerritoryChanged;
         _framework.Update             -= OnFrameworkUpdate;
+        _chatGui.RemoveChatLinkHandler(1001);
     }
 
     // ── Territory change ─────────────────────────────────────────────────────
@@ -231,7 +238,7 @@ public sealed class HousingDetector : IDisposable
         if (string.IsNullOrWhiteSpace(username)) return;
 
         var where   = string.IsNullOrWhiteSpace(dj.VenueName) ? "live here!" : $"live at {dj.VenueName.Trim()}!";
-        var url     = $"https://xivrolladeck.com/?watch={username}";
+        var url     = $"https://xivrolladeck.com/{username}";
 
         // Queue images — DrawActions fires every frame so they'll appear as soon as loaded
         var bannerKey = string.IsNullOrWhiteSpace(dj.DjBannerUrl) ? null : $"vd_banner_{username}";
@@ -240,19 +247,19 @@ public sealed class HousingDetector : IDisposable
         if (avatarKey != null) Plugin.Images.QueueLoad(dj.AvatarSmall!, avatarKey);
         var imageKey = bannerKey ?? avatarKey;
 
-        var viewerLine = dj.ViewerCount > 0 ? $"{dj.ViewerCount} viewers" : "";
+        //var viewerLine = dj.ViewerCount > 0 ? $"{dj.ViewerCount} viewers" : "";
 
         // Toast — card-style with thumbnail, starts expanded, clickable to open watch page.
         // MinimizedText is what shows when the user collapses the notification.
         var venueSuffix    = string.IsNullOrWhiteSpace(dj.VenueName) ? "" : $" \u2014 {dj.VenueName.Trim()}";
         var minimizedText  = $"{dj.DjName}{venueSuffix}";
-
+        var contentText    = "Click to watch";
         var active = _notifications.AddNotification(new Notification
         {
             Title         = $"{dj.DjName} is {where}",
-            Content       = viewerLine,
+            Content       = contentText,
             MinimizedText = minimizedText,
-            Type          = NotificationType.Info,
+            Type          = NotificationType.Success,
             InitialDuration = TimeSpan.FromSeconds(10),
             Minimized     = !_config.HousingNotificationExpanded,
         });
@@ -279,10 +286,13 @@ public sealed class HousingDetector : IDisposable
         // Chat line
         if (_config.HousingChatMessage)
         {
-            var chatText = $"{dj.DjName} is {where} \u25ba {url}";
+            _pendingLinkUrl = url;
             var msg = new SeStringBuilder()
                 .AddUiForeground("[XIV Rolladeck] ", 62)
-                .AddText(chatText)
+                .AddText($"{dj.DjName} is {where} ")
+                .Add(_chatLinkPayload)
+                .AddUiForeground(url, 37)
+                .Add(RawPayload.LinkTerminator)
                 .Build();
 
             _chatGui.Print(new XivChatEntry

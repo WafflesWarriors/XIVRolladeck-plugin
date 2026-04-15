@@ -79,6 +79,24 @@ jobs:
               --generate-notes
           fi
 
+      # Create a matching release on the source repo (Yodhrin13/XIVRolladeck) so the
+      # releases page stays in sync with the dist repo. No artifact attached here —
+      # the zip lives on XIVRolladeck/XIVRolladeckPlugin.
+      - name: Create release on source repo
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          if gh release view "$TAG" --repo Yodhrin13/XIVRolladeck > /dev/null 2>&1; then
+            echo "Release $TAG already exists on source repo — skipping."
+          else
+            gh release create "$TAG" \
+              --repo Yodhrin13/XIVRolladeck \
+              --title "$TAG" \
+              --generate-notes
+          fi
+
       # Update repo.json in the public dist repo with the new version.
       - name: Update repo.json in dist repo
         shell: bash

@@ -32,6 +32,8 @@ The primary data model, populated by JSON deserialization from the Rolladeck API
 | `Coordinates` | `string` | Coordinate string for non-housing locations |
 | `ViewerCount` | `int` | Current Twitch viewer count |
 | `StreamTitle` | `string` | Current Twitch stream title |
+| `DjId` | `string?` | Firestore DJ doc ID (`"dj-{numericId}"`) — used by account sync to match web favorites |
+| `VenueId` | `string?` | Firestore venue doc ID (`"venue-{numericId}"`) — used by account sync |
 
 ### LiveDJsResponse
 
@@ -76,9 +78,9 @@ Derived from `LiveDJ` data by `LiveDJService.GetLiveVenues()`. Represents a venu
 
 ### DjSortMode
 ```
-Random | ViewerCount | Alphabetical | DataCenter
+Random | ViewerCount | Alphabetical | DataCenter | Proximity
 ```
-Used in `Configuration` and `MainWindow` to control card ordering.
+Used in `Configuration` and `MainWindow` to control card ordering. `Proximity` sorts by distance from the player's current housing plot — falls back to alphabetical when the player is not in a housing area.
 
 ### DataCenter
 All 11 FFXIV datacenters:
@@ -150,8 +152,8 @@ Persisted by Dalamud to the plugin config directory. All properties are serializ
 | `NotifyCopyAddress` | `bool` | `true` | Toast on address copy |
 | `DebugNotifications` | `bool` | `false` | Verbose notification debug logging |
 | `EnableAutoRefresh` | `bool` | `true` | Periodic background refresh |
-| `AutoRefreshIntervalSeconds` | `int` | `360` | Refresh interval (30–600) |
-| `SearchTerm` | `string` | `""` | Current search filter |
+| `AutoRefreshIntervalSeconds` | `int` | `360` | Refresh interval in seconds (60–600); displayed as minutes (1–10) in the UI |
+| `SearchTerm` | `string` | `""` | Current search filter — cleared to `""` on every plugin startup, never persisted across sessions |
 | `DefaultSortMode` | `DjSortMode` | `Random` | Default sort for DJ tabs |
 | `DefaultVenueSortMode` | `DjSortMode` | `Random` | Default sort for venue tabs |
 | `SelectedRegion` | `string` | `""` | Active region filter |
@@ -161,3 +163,12 @@ Persisted by Dalamud to the plugin config directory. All properties are serializ
 | `TrackedVenues` | `List<string>` | `[]` | Tracked venue keys |
 | `SavedDjCache` | `List<LiveDJ>` | `[]` | Offline snapshot of tracked DJs |
 | `SavedVenueCache` | `List<Venue>` | `[]` | Offline snapshot of tracked venues |
+| `EnableHousingDetection` | `bool` | `true` | Venue detection master toggle |
+| `HousingChatMessage` | `bool` | `true` | Print Echo chat line on detection |
+| `HousingNotificationExpanded` | `bool` | `true` | Toast starts expanded with banner |
+| `HousingCooldownMinutes` | `int` | `30` | Re-notify cooldown per address |
+| `AttachToPartyFinder` | `bool` | `true` | Dock plugin beside Party Finder window |
+| `CloseWithPartyFinder` | `bool` | `false` | Close when Party Finder closes |
+| `PluginToken` | `string?` | `null` | Account sync token (UUID v4); `null` = unlinked |
+| `IsLinked` | `bool` | — | Computed: `!string.IsNullOrEmpty(PluginToken)` |
+| `EnableAccountLinking` | `bool` | `false` | Beta flag — shows the Account tab in ConfigWindow; toggled via `/rolladeck beta` |

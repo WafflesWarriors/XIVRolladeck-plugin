@@ -1,4 +1,5 @@
-﻿using Dalamud.Bindings.ImGui;
+﻿using System;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
 using Dalamud.Interface.Windowing;
 using Dalamud.Interface.Textures;
@@ -6,6 +7,7 @@ using Dalamud.IoC;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using Dalamud.Game.Gui;
+using XIVRolladeck.Api;
 using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.UI;
@@ -23,6 +25,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IGameGui GameGui { get; private set; } = null!;
     [PluginService] public static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] public static IClientState ClientState { get; private set; } = null!;
+    [PluginService] public static IObjectTable ObjectTable { get; private set; } = null!;
 
     public static IPCLifestream Lifestream { get; private set; } = null!;
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
@@ -37,6 +40,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly WindowSystem _windowSystem = new("XIV Rolladeck");
     public Configuration Config { get; private set; }
 
+    private readonly RolladeckClient _client;
     private readonly LiveDJService _service;
     private readonly FavoritesManager _favorites;
     private readonly Systems.NotificationManager _notifications;
@@ -50,19 +54,27 @@ public sealed class Plugin : IDalamudPlugin
     {
         // Load config
         Config = PluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
+        Config.SearchTerm = "";
         SaveConfig();
 
         // IPC + systems
         Lifestream = new IPCLifestream(PluginInterface, Log);
-        _service = new LiveDJService();
-        _favorites = new FavoritesManager(Config);
+        _client    = new RolladeckClient();
+        _service   = new LiveDJService();
+        _favorites = new FavoritesManager(Config, _client);
         _notifications = new Systems.NotificationManager(DalamudNotifications, _favorites, Log);
         NotificationManager = _notifications;
         _housingDetector = new Systems.HousingDetector(ClientState, Framework, ChatGui, DalamudNotifications, _service, Config, Log);
         HousingDetector = _housingDetector;
         _refresh = new RefreshController(Framework, _service, Config, _notifications, Log);
         _refresh.OnDataUpdated += _housingDetector.OnLiveDataRefreshed;
+        _refresh.OnDataUpdated += OnRefreshDataUpdated;
         Images = new ImageCacheService(PluginInterface, Textures, Log);
+
+        // Kick off web sync on startup if linked (fire-and-forget)
+        // After sync completes, reprocess so reconcile runs with the now-populated _webDjIds.
+        if (Config.IsLinked)
+            FireAndForget(SyncThenReconcileAsync());
 
 
         // Main window
@@ -70,7 +82,7 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem.AddWindow(_mainWindow);
 
         // Config window
-        _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream);
+        _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream, _client);
         _windowSystem.AddWindow(_configWindow);
 
         // Commands
@@ -99,6 +111,47 @@ public sealed class Plugin : IDalamudPlugin
             _mainWindow.IsOpen = true;
     }
 
+    private DateTime _lastFavoritesSync = DateTime.MinValue;
+    private static readonly TimeSpan FavoritesSyncCooldown = TimeSpan.FromMinutes(5);
+
+    private void OnRefreshDataUpdated()
+    {
+        _favorites.ReconcileLiveDJsWithWebFavorites(_refresh.CurrentDJs);
+        _favorites.ReconcileLiveVenuesWithWebFavorites(_refresh.CurrentVenues);
+
+        // Periodically re-sync web favorites so changes made on the website appear in the plugin.
+        if (Config.IsLinked && DateTime.UtcNow - _lastFavoritesSync >= FavoritesSyncCooldown)
+        {
+            _lastFavoritesSync = DateTime.UtcNow;
+            FireAndForget(SyncAndReconcileDirectAsync());
+        }
+    }
+
+    // Sync web favorites then reconcile directly (avoids re-triggering OnDataUpdated via ReprocessCurrentData).
+    private async System.Threading.Tasks.Task SyncAndReconcileDirectAsync()
+    {
+        await _favorites.SyncFromWebAsync().ConfigureAwait(false);
+        _favorites.ReconcileLiveDJsWithWebFavorites(_refresh.CurrentDJs);
+        _favorites.ReconcileLiveVenuesWithWebFavorites(_refresh.CurrentVenues);
+    }
+
+    // Sync web favorites then immediately reconcile against current live data.
+    // Fixes the race where PerformRefresh fires OnDataUpdated before SyncFromWebAsync returns.
+    private async System.Threading.Tasks.Task SyncThenReconcileAsync()
+    {
+        await _favorites.SyncFromWebAsync().ConfigureAwait(false);
+        _refresh.ReprocessCurrentData();
+    }
+
+    private static void FireAndForget(System.Threading.Tasks.Task task)
+    {
+        task.ContinueWith(
+            t => Log.Error($"[Plugin] Unhandled exception: {t.Exception?.Flatten()}"),
+            System.Threading.CancellationToken.None,
+            System.Threading.Tasks.TaskContinuationOptions.OnlyOnFaulted,
+            System.Threading.Tasks.TaskScheduler.Default);
+    }
+
     private bool _wasPfOpen = false;
 
     private void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework framework)
@@ -116,10 +169,26 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnCommand(string command, string args)
     {
-        if (args.Trim().ToLowerInvariant() == "config")
-            OpenConfigUi();
-        else
-            _mainWindow.IsOpen = !_mainWindow.IsOpen;
+        switch (args.Trim().ToLowerInvariant())
+        {
+            case "config":
+                OpenConfigUi();
+                break;
+            case "beta":
+                OnBetaCommand();
+                break;
+            default:
+                _mainWindow.IsOpen = !_mainWindow.IsOpen;
+                break;
+        }
+    }
+
+    private void OnBetaCommand()
+    {
+        Config.EnableAccountLinking = !Config.EnableAccountLinking;
+        SaveConfig();
+        var state = Config.EnableAccountLinking ? "ENABLED" : "DISABLED";
+        ChatGui.Print($"[XIV Rolladeck] Account Linking {state}");
     }
 
     private void DrawUI()
@@ -170,9 +239,11 @@ public sealed class Plugin : IDalamudPlugin
         Images.Dispose();
 
         _refresh.OnDataUpdated -= _housingDetector.OnLiveDataRefreshed;
+        _refresh.OnDataUpdated -= OnRefreshDataUpdated;
         _housingDetector.Dispose();
         _refresh.Dispose();
         _service.Dispose();
+        _client.Dispose();
         _mainWindow.Dispose();
     }
 }

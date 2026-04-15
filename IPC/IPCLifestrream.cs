@@ -14,6 +14,8 @@ public sealed class IPCLifestream
     private const string Prefix = "Lifestream";
 
     private readonly IPluginLog _log;
+    private bool     _cachedAvailable    = false;
+    private DateTime _availableCacheExpiry = DateTime.MinValue;
     private readonly ICallGateSubscriber<IDalamudPlugin> _instance;
     private readonly ICallGateSubscriber<bool> _isBusy;
     private readonly ICallGateSubscriber<string, object> _executeCommand;
@@ -30,16 +32,22 @@ public sealed class IPCLifestream
 
     public bool IsAvailable()
     {
+        if (DateTime.UtcNow < _availableCacheExpiry)
+            return _cachedAvailable;
+
         try
         {
             _ = _isBusy.InvokeFunc();
-            return true;
+            _cachedAvailable = true;
         }
         catch (Exception ex)
         {
             _log.Debug($"Lifestream IPC unavailable: {ex.Message}");
-            return false;
+            _cachedAvailable = false;
         }
+
+        _availableCacheExpiry = DateTime.UtcNow.AddSeconds(10);
+        return _cachedAvailable;
     }
 
     public bool IsBusy()

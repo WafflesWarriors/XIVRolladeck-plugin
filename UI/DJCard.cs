@@ -206,18 +206,20 @@ public class DJCard : BaseCard
         }
         else if (showFullActions)
         {
+            string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"dj_{dj.DjName}_{dj.Address}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                 {
-                    ImGui.SetClipboardText(dj.Address ?? string.Empty);
+                    var fullAddress = string.IsNullOrEmpty(dj.World) ? (dj.Address ?? string.Empty) : $"{dj.World} {dj.Address}";
+                    ImGui.SetClipboardText(fullAddress);
                     if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {dj.Address}", Type = NotificationType.Success });
-                }),
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
+                }, null),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dj.Lifestream)) return;
                     _lifestream.TryGoToVenue(dj.Lifestream);
-                }),
+                }, ls),
                 (FontAwesomeIcon.ExternalLinkAlt, "Watch DJ", () =>
                 {
                     var u = ExtractTwitchUsername(dj.TwitchUrl);
@@ -225,7 +227,7 @@ public class DJCard : BaseCard
                     Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
                         ? $"https://xivrolladeck.com/?watch={u}"
                         : $"https://www.twitch.tv/{u}");
-                }),
+                }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
                     if (!CheckEntryData(dj)) return;
@@ -240,23 +242,25 @@ public class DJCard : BaseCard
                         Content = $"Created address book entry for {dj.VenueName ?? dj.DjName}",
                         Type = NotificationType.Success
                     });
-                })
+                }, ls)
             );
         }
         else
         {
+            string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"tracked_dj_{dj.DjName}_{dj.Address}",
                 (FontAwesomeIcon.Copy, "Copy Address", () =>
                 {
-                    ImGui.SetClipboardText(dj.Address ?? string.Empty);
+                    var fullAddress = string.IsNullOrEmpty(dj.World) ? (dj.Address ?? string.Empty) : $"{dj.World} {dj.Address}";
+                    ImGui.SetClipboardText(fullAddress);
                     if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {dj.Address}", Type = NotificationType.Success });
-                }),
+                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
+                }, null),
                 (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
                 {
                     if (string.IsNullOrWhiteSpace(dj.Lifestream)) return;
                     _lifestream.TryGoToVenue(dj.Lifestream);
-                })
+                }, ls)
             );
         }
         ImGui.Unindent(BaseCard.CardPadLeft);

@@ -18,8 +18,9 @@ namespace XIVRolladeck.Types
         public string? TwitchUrl => Dj?.TwitchUrl;
         public string? DataCenter => Dj?.DataCenter;
         public string? World => Dj?.World;
-        public string? VenueLogoUrl => Dj?.VenueLogoUrl;
+        public string? VenueLogoUrl  => Dj?.VenueLogoUrl;
         public string? VenueBannerUrl => Dj?.VenueBannerUrl;
+        public string? VenueId       => Dj?.VenueId;
 
         public Venue() { }
 

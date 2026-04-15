@@ -63,9 +63,9 @@ OnFrameworkUpdate()
 
 **File:** `Systems/FavoritesManager.cs`
 
-Manages the user's tracked DJs and venues, with offline caching so saved items remain visible even when not live.
+Manages the user's tracked DJs and venues, with offline caching so saved items remain visible even when not live. When the user has linked a xivrolladeck.com account, operates in **sync-aware mode**: favorites are authoritative on the web and kept in sync via the account sync API.
 
-### Keying Strategy
+### Keying Strategy (local/unlinked mode)
 
 DJ keys (tried in order):
 1. `dj:{DjName}` — most stable
@@ -76,21 +76,51 @@ Venue key: `venue:{World}|{Name}|{RawAddress}`
 
 All comparisons are **case-insensitive**. Keys are stored in their original case.
 
-### Offline Cache
-When a DJ or venue is tracked, a snapshot is written into `SavedDjCache` / `SavedVenueCache` in `Configuration`. On the next launch, these snapshots populate the Saved tabs even before a live refresh completes.
+When linked, `IsTracked(dj)` also checks `dj.DjId` against the synced Firestore ID list — more reliable than name matching.
 
-On each save, the cache is pruned — entries whose keys are no longer tracked are removed.
+### Offline Cache
+When a DJ or venue is tracked, a snapshot is written into `SavedDjCache` / `SavedVenueCache` in `Configuration`. On the next launch, these snapshots populate the Saved tabs even before a live refresh completes. On each save, the cache is pruned.
 
 ### Key Methods
 | Method | Description |
 |--------|-------------|
-| `ToggleDj(dj)` | Add or remove DJ from tracking; updates cache |
-| `ToggleVenue(venue)` | Add or remove venue from tracking; updates cache |
-| `IsTracked(dj)` | Returns true if DJ is in tracked list |
+| `ToggleDj(dj)` | Add or remove DJ from tracking; updates cache; calls `syncPluginFavorite` if linked |
+| `ToggleVenue(venue)` | Add or remove venue from tracking; updates cache; calls `syncPluginFavorite` if linked |
+| `IsTracked(dj)` | Returns true if DJ is tracked (checks Firestore ID when linked, falls back to name key) |
 | `IsTracked(venue)` | Returns true if venue is in tracked list |
 | `GetTrackedLiveDjs()` | Intersect tracked keys with current live DJ list |
 | `GetTrackedLiveVenues()` | Intersect tracked keys with current live venue list |
 | `IsVenueTrackedForDj(dj)` | True if the DJ's current venue is in tracked venues |
+| `SyncFromWebAsync()` | Fetch web favorites and reconcile with local cache (linked mode only) |
+| `SyncFromWebWithStubsAsync()` | Like above but uses enriched response to create offline stubs immediately on first link |
+
+---
+
+## HousingDetector
+
+**File:** `Systems/HousingDetector.cs`
+
+Detects when the player enters a player housing plot and notifies them if a Rolladeck DJ is streaming live there. Also exposes `CurrentPlayerLocation` for proximity sorting in the main window.
+
+### Detection Flow
+
+1. `TerritoryChanged` event sets a retry flag.
+2. `OnFrameworkUpdate` polls every frame for up to 5 seconds until `HousingManager.IndoorTerritory` and `LocalPlayer` are both non-null, then fires `CheckCurrentHousing()` once.
+3. `CheckCurrentHousing()` reads ward/plot from `HouseId.WardIndex + 1` / `PlotIndex + 1` and district from `TerritoryTypeId`, matches against `LiveDJService.GetLiveDJs()` (housing + world + district + ward + plot), fires toast + optional chat line per match.
+4. A per-address cooldown (default 30 min) prevents repeat notifications on re-entry.
+5. Re-check also fires on every live data refresh via `OnLiveDataRefreshed` — catches the case where data loads after the player has already entered.
+
+### Proximity Sort
+
+Exposes `CurrentPlayerLocation` (updated every ~1 second):
+
+```csharp
+public record PlayerLocation(string World, string DataCenter, string Region, string? District, int? Ward, int? Plot);
+```
+
+`MainWindow` uses `ProximityScore()` to rank DJs/venues by how close they are to the player's current position (same plot → same ward → same world → same DC → same region).
+
+See [venue-detection.md](venue-detection.md) for full implementation details.
 
 ---
 

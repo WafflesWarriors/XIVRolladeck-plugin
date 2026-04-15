@@ -2,7 +2,7 @@
 
 ## What the Plugin Does
 
-XIVRolladeck fetches live DJ and venue data from the Rolladeck Cloud Functions API, displays it in an ImGui window, lets users track favourites, and integrates with the Lifestream plugin for in-game teleportation to housing venues.
+XIVRolladeck fetches live DJ and venue data from the Rolladeck Cloud Functions API, displays it in an ImGui window, lets users track favourites, integrates with the Lifestream plugin for in-game teleportation to housing venues, detects when a player enters a housing plot where a DJ is live, syncs saved favourites with a linked xivrolladeck.com account, and docks itself beside the Party Finder window when it opens.
 
 ---
 
@@ -18,7 +18,8 @@ XIVRolladeck/
 ├── IPC/
 │   └── IPCLifestream.cs   # Inter-plugin comms with Lifestream
 ├── Systems/
-│   ├── FavoritesManager.cs    # Track/untrack DJs and venues
+│   ├── FavoritesManager.cs    # Track/untrack DJs and venues; account sync when linked
+│   ├── HousingDetector.cs     # Housing plot detection, venue-detection notifications, proximity sort
 │   ├── NotificationManager.cs # Live-state notifications
 │   ├── RefreshController.cs   # Periodic refresh orchestration
 │   └── ImageCacheService.cs   # Async image loading and caching
@@ -48,9 +49,13 @@ Plugin.cs (root)
   ├── RolladeckClient
   │     └── LiveDJService
   ├── FavoritesManager ──── Configuration
+  │                         RolladeckClient (when linked)
+  ├── HousingDetector ───── LiveDJService
+  │                         Configuration
   ├── NotificationManager ── FavoritesManager
   ├── RefreshController ──── LiveDJService
   │                          NotificationManager
+  │                          HousingDetector
   │                          Configuration
   ├── ImageCacheService
   └── MainWindow ─────────── RefreshController
@@ -120,6 +125,8 @@ Plugin() constructor
   ├── Initialise RolladeckClient + LiveDJService
   ├── Initialise FavoritesManager (reads Configuration.TrackedDjs/Venues)
   ├── Initialise NotificationManager
+  ├── Initialise HousingDetector (framework Update hook for housing + PF detection)
+  ├── Startup account sync (SyncFromWebAsync if IsLinked)
   ├── Initialise RefreshController (starts framework Update hook)
   ├── Register /rolladeck command
   ├── Register Draw / OpenMainUI / OpenConfigUi handlers
