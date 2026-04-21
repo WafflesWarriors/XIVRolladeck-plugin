@@ -189,9 +189,16 @@ public class VenueCard : BaseCard
                 {
                     var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
                     if (string.IsNullOrEmpty(u)) return;
-                    Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                        ? $"https://xivrolladeck.com/?watch={u}"
-                        : $"https://www.twitch.tv/{u}");
+                    switch (_config.WatchMode)
+                    {
+                        case XIVRolladeck.Types.WatchMode.InGame:
+                            Plugin.StreamCapture.Navigate($"https://xivrolladeck.com/embed.html?u={u}", venue.Dj?.DjName ?? u, u);
+                        Plugin.StreamPlayer.IsOpen = true; break;
+                        case XIVRolladeck.Types.WatchMode.RolladeckPage:
+                            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/?watch={u}"); break;
+                        default:
+                            Dalamud.Utility.Util.OpenLink($"https://www.twitch.tv/{u}"); break;
+                    }
                 }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {

@@ -14,7 +14,7 @@ public class Configuration : IPluginConfiguration
     public bool EnableAutoRefresh { get; set; } = true;
     public int AutoRefreshIntervalSeconds { get; set; } = 360;
     public string SearchTerm { get; set; } = "";
-    public bool UseRolladeckWatchPage { get; set; } = true;
+    public WatchMode WatchMode { get; set; } = WatchMode.InGame;
     public bool NotifyDjLive { get; set; } = true;
     public bool NotifyVenueLive { get; set; } = true;
     public bool NotifyCopyAddress { get; set; } = true;

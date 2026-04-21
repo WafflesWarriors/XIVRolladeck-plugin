@@ -31,6 +31,8 @@ public sealed class Plugin : IDalamudPlugin
     public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
     public static Systems.HousingDetector HousingDetector { get; private set; } = null!;
     public static ImageCacheService Images { get; private set; } = null!;
+    public static Systems.StreamCapture StreamCapture { get; private set; } = null!;
+    public static UI.StreamPlayerWindow StreamPlayer { get; private set; } = null!;
 
 
     private const string CommandName   = "/rolladeck";
@@ -70,6 +72,8 @@ public sealed class Plugin : IDalamudPlugin
         _refresh.OnDataUpdated += _housingDetector.OnLiveDataRefreshed;
         _refresh.OnDataUpdated += OnRefreshDataUpdated;
         Images = new ImageCacheService(PluginInterface, Textures, Log);
+        StreamCapture = new Systems.StreamCapture();
+        Framework.Update += StreamCapture.OnFrameworkTick;
 
         // Kick off web sync on startup if linked (fire-and-forget)
         // After sync completes, reprocess so reconcile runs with the now-populated _webDjIds.
@@ -84,6 +88,10 @@ public sealed class Plugin : IDalamudPlugin
         // Config window
         _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream, _client);
         _windowSystem.AddWindow(_configWindow);
+
+        // Stream player (in-game video overlay)
+        StreamPlayer = new UI.StreamPlayerWindow();
+        _windowSystem.AddWindow(StreamPlayer);
 
         // Commands
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
@@ -229,6 +237,7 @@ public sealed class Plugin : IDalamudPlugin
         CommandManager.RemoveHandler(CommandAlias1);
         CommandManager.RemoveHandler(CommandAlias2);
 
+        Framework.Update -= StreamCapture.OnFrameworkTick;
         Framework.Update -= OnFrameworkUpdate;
         PluginInterface.UiBuilder.Draw -= DrawUI;
         PluginInterface.UiBuilder.OpenMainUi -= OpenMainUI;
@@ -237,6 +246,7 @@ public sealed class Plugin : IDalamudPlugin
         _windowSystem.RemoveAllWindows();
 
         Images.Dispose();
+        StreamCapture.Dispose();
 
         _refresh.OnDataUpdated -= _housingDetector.OnLiveDataRefreshed;
         _refresh.OnDataUpdated -= OnRefreshDataUpdated;

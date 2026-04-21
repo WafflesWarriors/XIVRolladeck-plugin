@@ -104,9 +104,20 @@ public class ConfigWindow : Window
         if (ImGui.Checkbox("Show viewer count on cards", ref showViewerCount))
         { _config.ShowViewerCount = showViewerCount; _plugin.SaveConfig(); }
 
-        bool useRolladeck = _config.UseRolladeckWatchPage;
-        if (ImGui.Checkbox("Open streams via Rolladeck watch page", ref useRolladeck))
-        { _config.UseRolladeckWatchPage = useRolladeck; _plugin.SaveConfig(); }
+        ImGui.TextUnformatted("Watch DJ opens:");
+        ImGui.SameLine();
+
+        var mode = (int)_config.WatchMode;
+        bool changed = false;
+        ImGui.RadioButton("In-game player", ref mode, (int)XIVRolladeck.Types.WatchMode.InGame);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Opens a floating WebView2 player window inside the game.\nRequires Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11).");
+        changed |= ImGui.IsItemDeactivatedAfterEdit();
+        ImGui.SameLine();
+        ImGui.RadioButton("xivrolladeck.com", ref mode, (int)XIVRolladeck.Types.WatchMode.RolladeckPage);
+        ImGui.SameLine();
+        ImGui.RadioButton("Twitch", ref mode, (int)XIVRolladeck.Types.WatchMode.Twitch);
+        if (mode != (int)_config.WatchMode)
+        { _config.WatchMode = (XIVRolladeck.Types.WatchMode)mode; _plugin.SaveConfig(); }
 
         bool notifyCopy = _config.NotifyCopyAddress;
         if (ImGui.Checkbox("Show toast when copying an address", ref notifyCopy))

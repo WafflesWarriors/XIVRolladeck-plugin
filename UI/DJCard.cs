@@ -197,10 +197,17 @@ public class DJCard : BaseCard
                 (FontAwesomeIcon.ExternalLinkAlt, "Open Stream", () =>
                 {
                     var u = ExtractTwitchUsername(dj.TwitchUrl);
-                    if (!string.IsNullOrEmpty(u))
-                        Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                            ? $"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}"
-                            : $"https://www.twitch.tv/{u}");
+                    if (string.IsNullOrEmpty(u)) return;
+                    switch (_config.WatchMode)
+                    {
+                        case XIVRolladeck.Types.WatchMode.InGame:
+                            Plugin.StreamCapture.Navigate($"https://xivrolladeck.com/embed.html?u={u}", dj.DjName, u);
+                        Plugin.StreamPlayer.IsOpen = true; break;
+                        case XIVRolladeck.Types.WatchMode.RolladeckPage:
+                            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}"); break;
+                        default:
+                            Dalamud.Utility.Util.OpenLink($"https://www.twitch.tv/{u}"); break;
+                    }
                 })
             );
         }
@@ -224,9 +231,16 @@ public class DJCard : BaseCard
                 {
                     var u = ExtractTwitchUsername(dj.TwitchUrl);
                     if (string.IsNullOrEmpty(u)) return;
-                    Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                        ? $"https://xivrolladeck.com/?watch={u}"
-                        : $"https://www.twitch.tv/{u}");
+                    switch (_config.WatchMode)
+                    {
+                        case XIVRolladeck.Types.WatchMode.InGame:
+                            Plugin.StreamCapture.Navigate($"https://xivrolladeck.com/embed.html?u={u}", dj.DjName, u);
+                        Plugin.StreamPlayer.IsOpen = true; break;
+                        case XIVRolladeck.Types.WatchMode.RolladeckPage:
+                            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/?watch={u}"); break;
+                        default:
+                            Dalamud.Utility.Util.OpenLink($"https://www.twitch.tv/{u}"); break;
+                    }
                 }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
