@@ -118,7 +118,7 @@ public class VenueCard : BaseCard
         ImGui.SetWindowFontScale(1.0f);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile");
         if (ImGui.IsItemClicked())
-            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}");
+            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}?utm_source=plugin&utm_medium=dalamud");
 
         ImGui.SameLine();
         var starColor = isSaved
@@ -140,10 +140,26 @@ public class VenueCard : BaseCard
             ImGui.SetTooltip(isSaved ? "Untrack this Venue from your Favourites" : "Track this Venue in your Favourites");
 
         // Line 2: viewer count or offline status
+        bool hadViewerLine = false;
         if (isOffline)
+        {
             ImGui.TextColored(new Vector4(1f, 0.1f, 0.1f, 1f), "● Offline");
+            hadViewerLine = true;
+        }
         else if (_config.ShowViewerCount && venue.Dj?.ViewerCount > 0)
+        {
             ImGui.TextDisabled($"{venue.Dj.ViewerCount} viewers");
+            hadViewerLine = true;
+        }
+
+        if (!isOffline && Plugin.PartyFinderMonitor.HasListingForAddress(venue.Dj?.District, venue.Dj?.Ward, venue.Dj?.Plot))
+        {
+            if (hadViewerLine) ImGui.SameLine(0, 8f);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.85f, 1f, 0.9f));
+            ImGui.TextUnformatted("[PF]");
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Also advertising via Party Finder");
+        }
 
         ImGui.EndGroup();
 
@@ -165,7 +181,7 @@ public class VenueCard : BaseCard
                 (FontAwesomeIcon.ExternalLinkAlt, "Open Venue", () =>
                 {
                     Dalamud.Utility.Util.OpenLink(
-                        $"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}");
+                        $"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}?utm_source=plugin&utm_medium=dalamud");
                 })
             );
         }
@@ -190,8 +206,8 @@ public class VenueCard : BaseCard
                     var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
                     if (string.IsNullOrEmpty(u)) return;
                     Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                        ? $"https://xivrolladeck.com/?watch={u}"
-                        : $"https://www.twitch.tv/{u}");
+                        ? $"https://xivrolladeck.com/?watch={u}&utm_source=plugin&utm_medium=dalamud"
+                        : $"https://www.twitch.tv/{u}?utm_source=plugin&utm_medium=dalamud");
                 }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {

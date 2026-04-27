@@ -19,6 +19,7 @@ public class MainWindow : Window, IDisposable
     private DjSortMode _venueSortMode;
     private DjSortMode _savedDjSortMode;
     private DjSortMode _savedVenueSortMode;
+    private TabTarget? _pendingTab;
 
     private static readonly Vector2 DefaultWindowSize = new(530f, 800f);
 
@@ -37,6 +38,7 @@ public class MainWindow : Window, IDisposable
     private readonly FavoritesManager _favorites;
     private readonly DJCard _djCard;
     private readonly VenueCard _venueCard;
+    private readonly PartyFinderCard _pfCard;
     private readonly Plugin _plugin;
     private readonly Configuration _config;
     private readonly IPCLifestream _lifestream;
@@ -59,6 +61,7 @@ public class MainWindow : Window, IDisposable
 
         _djCard    = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
         _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
+        _pfCard    = new PartyFinderCard(lifestream, notifications, images);
 
         Size = DefaultWindowSize;
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -72,6 +75,11 @@ public class MainWindow : Window, IDisposable
     }
 
     public void Dispose() { }
+
+    public void RequestTabSwitch(TabTarget tab)
+    {
+        _pendingTab = tab;
+    }
 
     public override unsafe void PreDraw()
     {
@@ -258,15 +266,42 @@ public class MainWindow : Window, IDisposable
 
         if (ImGui.BeginTabBar("RolladeckTabs"))
         {
+            var pending = _pendingTab;
+            _pendingTab = null;
+
+            var venueFlags = pending == TabTarget.OpenVenues  ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            var pfFlags    = pending == TabTarget.PartyFinder ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+
             if (ImGui.BeginTabItem("Live DJs"))
             {
                 DrawLiveDjsTab();
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Open Venues"))
+            bool venueOpen = true;
+            if (ImGui.BeginTabItem("Open Venues", ref venueOpen, venueFlags))
             {
                 DrawLiveVenuesTab();
+                ImGui.EndTabItem();
+            }
+
+            // Suppress PF listings for venues already confirmed open in Open Venues —
+            // those get a [PF] badge on their Open Venues card instead.
+            var liveAddrs = _refresh.CurrentVenues
+                .Where(v => v.Dj?.District != null && v.Dj.Ward.HasValue && v.Dj.Plot.HasValue)
+                .Select(v => (v.Dj!.District!.ToLowerInvariant(), v.Dj.Ward, v.Dj.Plot))
+                .ToHashSet();
+            var pfListings = Plugin.PartyFinderMonitor.VenueListings
+                .Where(l => !liveAddrs.Contains(
+                    (l.Address?.District?.ToLowerInvariant() ?? "", l.Address?.Ward, l.Address?.Plot)))
+                .ToList();
+            string pfLabel = pfListings.Count > 0
+                ? $"Party Finder ({pfListings.Count})##pfinder"
+                : "Party Finder##pfinder";
+            bool pfOpen = true;
+            if (ImGui.BeginTabItem(pfLabel, ref pfOpen, pfFlags))
+            {
+                DrawPartyFinderTab(pfListings);
                 ImGui.EndTabItem();
             }
 
@@ -451,6 +486,113 @@ public class MainWindow : Window, IDisposable
         ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
         foreach (var venue in sorted)
             _venueCard.Draw(venue, _config.CardViewMode);
+        ImGui.EndChild();
+    }
+
+    private void DrawPartyFinderTab(System.Collections.Generic.List<EnrichedPFListing> listings)
+    {
+        int matched   = listings.Count(l => l.HasRolladeckMatch);
+        int unmatched = listings.Count - matched;
+
+        // Header
+        ImGui.SetWindowFontScale(1.25f);
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f),
+            $"Party Finder — {listings.Count} venue{(listings.Count == 1 ? "" : "s")}");
+        ImGui.SetWindowFontScale(1.0f);
+
+        if (matched > 0 || unmatched > 0)
+        {
+            ImGui.SameLine(0, 12f);
+            if (matched > 0)
+            {
+                ImGui.PushFont(UiBuilder.IconFont);
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.5f, 1f, 0.6f, 1f));
+                ImGui.TextUnformatted(FontAwesomeIcon.CheckCircle.ToIconString());
+                ImGui.PopStyleColor();
+                ImGui.PopFont();
+                ImGui.SameLine(0, 3f);
+                ImGui.TextDisabled($"{matched} matched");
+            }
+            if (unmatched > 0)
+            {
+                if (matched > 0) ImGui.SameLine(0, 10f);
+                ImGui.TextDisabled($"{unmatched} unknown");
+            }
+        }
+
+        ImGui.Spacing();
+
+        if (listings.Count == 0)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("No venue listings detected in Party Finder.");
+            ImGui.Spacing();
+            ImGui.TextDisabled("Open Party Finder to see enriched venue listings here.");
+            return;
+        }
+
+        var openNow   = listings.Where(l => l.IsOpenNow).ToList();
+        var uncertain = listings.Where(l => !l.IsOpenNow).ToList();
+
+        _pfCard.SetChildContext("PFListings");
+        ImGui.BeginChild("PFListings", new Vector2(0, 0), false);
+
+        int i = 0;
+
+        if (openNow.Count > 0)
+        {
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 1f, 0.5f, 1f));
+            ImGui.TextUnformatted(FontAwesomeIcon.DoorOpen.ToIconString());
+            ImGui.PopStyleColor();
+            ImGui.PopFont();
+            ImGui.SameLine(0, 5f);
+            ImGui.TextColored(new Vector4(0.9f, 1f, 0.85f, 1f), $"Likely Open Now — {openNow.Count}");
+            ImGui.Spacing();
+
+            // Matched first within Open Now
+            foreach (var l in openNow)
+            {
+                if (!l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+            foreach (var l in openNow)
+            {
+                if (l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+        }
+
+        if (uncertain.Count > 0)
+        {
+            if (openNow.Count > 0)
+            {
+                ImGui.Spacing();
+                ImGui.Separator();
+                ImGui.Spacing();
+            }
+
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.75f, 0.55f, 1f, 0.9f));
+            ImGui.TextUnformatted(FontAwesomeIcon.Clock.ToIconString());
+            ImGui.PopStyleColor();
+            ImGui.PopFont();
+            ImGui.SameLine(0, 5f);
+            ImGui.TextColored(new Vector4(0.75f, 0.55f, 1f, 0.9f), $"Upcoming / Unconfirmed — {uncertain.Count}");
+            ImGui.Spacing();
+
+            foreach (var l in uncertain)
+            {
+                if (!l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+            foreach (var l in uncertain)
+            {
+                if (l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+        }
+
         ImGui.EndChild();
     }
 

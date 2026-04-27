@@ -137,7 +137,7 @@ public class DJCard : BaseCard
         ImGui.SetWindowFontScale(1.0f);
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile");
         if (ImGui.IsItemClicked())
-            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}");
+            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}?utm_source=plugin&utm_medium=dalamud");
 
         ImGui.SameLine();
         var starColor = isSaved
@@ -199,8 +199,8 @@ public class DJCard : BaseCard
                     var u = ExtractTwitchUsername(dj.TwitchUrl);
                     if (!string.IsNullOrEmpty(u))
                         Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                            ? $"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}"
-                            : $"https://www.twitch.tv/{u}");
+                            ? $"https://xivrolladeck.com/dj/{Slugify(dj.DjName)}?utm_source=plugin&utm_medium=dalamud"
+                            : $"https://www.twitch.tv/{u}?utm_source=plugin&utm_medium=dalamud");
                 })
             );
         }
@@ -225,8 +225,8 @@ public class DJCard : BaseCard
                     var u = ExtractTwitchUsername(dj.TwitchUrl);
                     if (string.IsNullOrEmpty(u)) return;
                     Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                        ? $"https://xivrolladeck.com/?watch={u}"
-                        : $"https://www.twitch.tv/{u}");
+                        ? $"https://xivrolladeck.com/?watch={u}&utm_source=plugin&utm_medium=dalamud"
+                        : $"https://www.twitch.tv/{u}?utm_source=plugin&utm_medium=dalamud");
                 }, null),
                 (FontAwesomeIcon.AddressBook, "Save Address", () =>
                 {
