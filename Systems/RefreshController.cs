@@ -109,6 +109,7 @@ public class RefreshController : IDisposable
             .Where(v =>
                 v != null &&
                 v.Dj != null &&
+                v.Name != "(Unnamed Venue)" &&
                 (string.IsNullOrEmpty(_config.SelectedRegion)     || v.Dj.Region     == _config.SelectedRegion) &&
                 (string.IsNullOrEmpty(_config.SelectedDataCenter) || v.Dj.DataCenter == _config.SelectedDataCenter) &&
                 (string.IsNullOrEmpty(_config.SelectedWorld)      || v.Dj.World      == _config.SelectedWorld) &&

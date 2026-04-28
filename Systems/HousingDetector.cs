@@ -238,7 +238,7 @@ public sealed class HousingDetector : IDisposable
         if (string.IsNullOrWhiteSpace(username)) return;
 
         var where   = string.IsNullOrWhiteSpace(dj.VenueName) ? "live here!" : $"live at {dj.VenueName.Trim()}!";
-        var url     = $"https://xivrolladeck.com/{username}";
+        var url     = $"https://xivrolladeck.com/{username}?utm_source=plugin&utm_medium=dalamud";
 
         // Queue images — DrawActions fires every frame so they'll appear as soon as loaded
         var bannerKey = string.IsNullOrWhiteSpace(dj.DjBannerUrl) ? null : $"vd_banner_{username}";
