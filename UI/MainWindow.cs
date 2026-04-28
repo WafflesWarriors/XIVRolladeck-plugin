@@ -305,8 +305,8 @@ public class MainWindow : Window, IDisposable
             string pfLabel = pfListings.Count > 0
                 ? $"Party Finder ({pfListings.Count})##pfinder"
                 : "Party Finder##pfinder";
-            bool pfOpen = true;
-            if (ImGui.BeginTabItem(pfLabel, ref pfOpen, pfFlags))
+            //bool pfOpen = true;
+            if (ImGui.BeginTabItem(pfLabel, pfFlags))
             {
                 DrawPartyFinderTab(pfListings);
                 ImGui.EndTabItem();
