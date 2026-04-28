@@ -276,8 +276,8 @@ public class MainWindow : Window, IDisposable
                 ImGui.EndTabItem();
             }
 
-            bool venueOpen = true;
-            if (ImGui.BeginTabItem("Open Venues", ref venueOpen, venueFlags))
+            
+            if (ImGui.BeginTabItem("Open Venues", venueFlags))
             {
                 DrawLiveVenuesTab();
                 ImGui.EndTabItem();
