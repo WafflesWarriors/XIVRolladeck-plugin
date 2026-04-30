@@ -19,7 +19,7 @@ public class PartyFinderMonitor : IDisposable
     private readonly VenueDirectoryService  _directory;
 
     // Keyed by listing ID. Updated each time a PF refresh fires.
-    private readonly ConcurrentDictionary<uint, EnrichedPFListing> _listings = new();
+    private readonly ConcurrentDictionary<ulong, EnrichedPFListing> _listings = new();
 
     public IEnumerable<EnrichedPFListing> EnrichedListings =>
         _listings.Values;

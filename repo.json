@@ -8,7 +8,7 @@
     "AssemblyVersion": "1.2.2.0",
     "RepoUrl": "https://github.com/XIVRolladeck/XIVRolladeckPlugin",
     "ApplicableVersion": "any",
-    "DalamudApiLevel": 14,
+    "DalamudApiLevel": 15,
     "Tags": [
       "DJ",
       "venue",

@@ -23,7 +23,7 @@ public class ParsedPFAddress
 
 public record EnrichedPFListing
 {
-    public uint              ListingId    { get; init; }
+    public ulong              ListingId    { get; init; }
     public string            Description  { get; init; } = "";
     public DateTime          ReceivedAt   { get; init; }
     public ParsedPFAddress?  Address      { get; init; }
