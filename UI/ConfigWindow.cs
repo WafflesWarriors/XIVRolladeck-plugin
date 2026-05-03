@@ -278,11 +278,20 @@ public class ConfigWindow : Window
         _syncBusy   = true;
         _syncStatus = "";
 
-        await _favorites.SyncFromWebAsync().ConfigureAwait(false);
-        _refresh.ReprocessCurrentData();
-
-        _syncStatus = "✓ Synced";
-        _syncBusy   = false;
+        try
+        {
+            await _favorites.SyncFromWebAsync().ConfigureAwait(false);
+            _refresh.ReprocessCurrentData();
+            _syncStatus = "✓ Synced";
+        }
+        catch (Exception ex)
+        {
+            _syncStatus = $"✗ Sync failed: {ex.Message}";
+        }
+        finally
+        {
+            _syncBusy = false;
+        }
 
         await System.Threading.Tasks.Task.Delay(3000).ConfigureAwait(false);
         _syncStatus = "";

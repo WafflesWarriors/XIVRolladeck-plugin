@@ -287,7 +287,7 @@ public class EventCard : BaseCard
         if (string.IsNullOrWhiteSpace(entry.TimeSlot)) return true;
 
         var parts = entry.TimeSlot.Split(new[] { '–', '-' }, 2, StringSplitOptions.TrimEntries);
-        if (parts.Length < 2) return true;
+        if (parts.Length < 2) return false;
 
         if (DateTime.TryParse(parts[0], out var slotStart) &&
             DateTime.TryParse(parts[1], out var slotEnd))
@@ -299,6 +299,6 @@ public class EventCard : BaseCard
             return now >= slotStart && now <= slotEnd;
         }
 
-        return true;
+        return false;
     }
 }
