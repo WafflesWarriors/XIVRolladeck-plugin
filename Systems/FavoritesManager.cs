@@ -40,7 +40,7 @@ public sealed class FavoritesManager
     {
         if (!_config.IsLinked) return;
 
-        var favs = await _client.GetFavoritesAsync(_config.PluginToken!).ConfigureAwait(false);
+        var favs = await _client.GetFavoritesAsync(_config.PluginToken!, enriched:true).ConfigureAwait(false);
         if (favs == null)
         {
             Plugin.Log.Warning("FavoritesManager: failed to fetch web favorites — using local cache.");
@@ -60,7 +60,43 @@ public sealed class FavoritesManager
         foreach (var key in _config.SavedVenueCache.Keys.ToList())
             if (key.StartsWith("venue-", StringComparison.OrdinalIgnoreCase) && !_webVenueIds.Contains(key))
                 _config.SavedVenueCache.Remove(key);
-
+        
+        // Ensure TrackedDjs keys exist for linked entries so they behave consistently with unlinked mode
+        foreach (var id in _webDjIds)// Ensure TrackedDjs keys exist for linked entries so they behave consistently with unlinked mode
+        {
+            if (!_config.TrackedDjs.Contains(id, StringComparer.OrdinalIgnoreCase))
+                _config.TrackedDjs.Add(id);
+        }
+        foreach (var id in _webVenueIds)
+        {
+            if (!_config.TrackedVenues.Contains(id, StringComparer.OrdinalIgnoreCase))
+                _config.TrackedVenues.Add(id);
+        }
+       
+        // Prune keys no longer in web favorites
+        _config.TrackedDjs.RemoveAll(k => k.StartsWith("dj-", StringComparison.OrdinalIgnoreCase) && !_webDjIds.Contains(k));
+        _config.TrackedVenues.RemoveAll(k => k.StartsWith("venue-", StringComparison.OrdinalIgnoreCase) && !_webVenueIds.Contains(k));
+        
+        // Create minimal stubs for any web favorites not yet in cache
+        foreach (var entry in favs.Djs)
+        {
+            if (entry.Id == null || entry.Name == null) continue;
+            if (!_config.SavedDjCache.TryGetValue(entry.Id, out var existing) || 
+            string.IsNullOrEmpty(existing.DjName) || existing.DjName == entry.Id)
+            {
+                _config.SavedDjCache[entry.Id] = new LiveDJ { DjId = entry.Id, DjName = entry.Name };
+            }
+        }
+        foreach (var entry in favs.Venues)
+        {
+            if (entry.Id == null || entry.Name == null) continue;
+            if (!_config.SavedVenueCache.TryGetValue(entry.Id, out var existing) ||
+            string.IsNullOrEmpty(existing.Name) || existing.Name == entry.Id)
+            {
+                _config.SavedVenueCache[entry.Id] = new Venue(entry.Name, "", new LiveDJ { VenueId = entry.Id });
+            }
+        }
+        _config.Save();
         LastSynced = DateTime.Now;
         Plugin.Log.Debug("FavoritesManager: synced {DjCount} DJs, {VenueCount} venues from web.",
                          _webDjIds.Count, _webVenueIds.Count);
@@ -98,6 +134,20 @@ public sealed class FavoritesManager
             if (!_config.SavedVenueCache.ContainsKey(entry.Id))
                 _config.SavedVenueCache[entry.Id] = new Venue(entry.Name, "", new LiveDJ { VenueId = entry.Id });
         }
+        
+        // Ensure TrackedDjs/TrackedVenues keys exist for linked entries
+        // so they behave consistently with unlinked mode
+        foreach (var id in _webDjIds)
+        {
+            if (!_config.TrackedDjs.Contains(id, StringComparer.OrdinalIgnoreCase))
+                _config.TrackedDjs.Add(id);
+        }
+        foreach (var id in _webVenueIds)
+        {
+            if (!_config.TrackedVenues.Contains(id, StringComparer.OrdinalIgnoreCase))
+                _config.TrackedVenues.Add(id);
+        }
+        _config.Save();
 
         LastSynced = DateTime.Now;
         Plugin.Log.Debug("FavoritesManager: enriched sync — {DjCount} DJs, {VenueCount} venues, stubs created.",

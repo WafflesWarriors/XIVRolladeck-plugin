@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Linq;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Command;
+using Dalamud.Game.Gui.PartyFinder;
 using Dalamud.Interface.Windowing;
 using Dalamud.Interface.Textures;
 using Dalamud.IoC;
@@ -25,12 +27,15 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IGameGui GameGui { get; private set; } = null!;
     [PluginService] public static IChatGui ChatGui { get; private set; } = null!;
     [PluginService] public static IClientState ClientState { get; private set; } = null!;
-    [PluginService] public static IObjectTable ObjectTable { get; private set; } = null!;
+    [PluginService] public static IObjectTable      ObjectTable  { get; private set; } = null!;
+    [PluginService] public static IPartyFinderGui   PartyFinder  { get; private set; } = null!;
 
-    public static IPCLifestream Lifestream { get; private set; } = null!;
-    public static Systems.NotificationManager NotificationManager { get; private set; } = null!;
-    public static Systems.HousingDetector HousingDetector { get; private set; } = null!;
-    public static ImageCacheService Images { get; private set; } = null!;
+    public static IPCLifestream                Lifestream          { get; private set; } = null!;
+    public static Systems.NotificationManager  NotificationManager { get; private set; } = null!;
+    public static Systems.HousingDetector      HousingDetector     { get; private set; } = null!;
+    public static ImageCacheService            Images              { get; private set; } = null!;
+    public static Systems.VenueDirectoryService VenueDirectory     { get; private set; } = null!;
+    public static Systems.PartyFinderMonitor   PartyFinderMonitor  { get; private set; } = null!;
 
 
     private const string CommandName   = "/rolladeck";
@@ -48,6 +53,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
+    // private UI.PartyFinderOverlay? _pfOverlay; // overlay disabled — revisit later
 
 
     public Plugin()
@@ -71,6 +77,12 @@ public sealed class Plugin : IDalamudPlugin
         _refresh.OnDataUpdated += OnRefreshDataUpdated;
         Images = new ImageCacheService(PluginInterface, Textures, Log);
 
+        VenueDirectory     = new Systems.VenueDirectoryService(_client);
+        PartyFinderMonitor = new Systems.PartyFinderMonitor(PartyFinder, VenueDirectory);
+
+        // Fetch venue directory in background; re-evaluate any listings received before it loaded
+        FireAndForget(VenueDirectory.RefreshAsync().ContinueWith(_ => PartyFinderMonitor.Reprocess()));
+
         // Kick off web sync on startup if linked (fire-and-forget)
         // After sync completes, reprocess so reconcile runs with the now-populated _webDjIds.
         if (Config.IsLinked)
@@ -80,6 +92,7 @@ public sealed class Plugin : IDalamudPlugin
         // Main window
         _mainWindow = new MainWindow(_refresh, _favorites, Config, this, Log, Lifestream, DalamudNotifications, Images);
         _windowSystem.AddWindow(_mainWindow);
+        // _pfOverlay = new UI.PartyFinderOverlay(Images, _mainWindow); // overlay disabled — revisit later
 
         // Config window
         _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream, _client);
@@ -194,6 +207,7 @@ public sealed class Plugin : IDalamudPlugin
     private void DrawUI()
     {
         _windowSystem.Draw();
+        // _pfOverlay?.Draw(PartyFinderMonitor.EnrichedListings.ToList()); // overlay disabled — revisit later
     }
 
     private void OpenMainUI()
@@ -240,6 +254,8 @@ public sealed class Plugin : IDalamudPlugin
 
         _refresh.OnDataUpdated -= _housingDetector.OnLiveDataRefreshed;
         _refresh.OnDataUpdated -= OnRefreshDataUpdated;
+        PartyFinderMonitor.Dispose();
+        VenueDirectory.Dispose();
         _housingDetector.Dispose();
         _refresh.Dispose();
         _service.Dispose();

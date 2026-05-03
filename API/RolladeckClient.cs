@@ -14,6 +14,7 @@ public class RolladeckClient : IDisposable
 
     private const string BaseUrl      = "https://us-central1-xiv-rolladeck.cloudfunctions.net";
     private const string LiveDJsUrl   = BaseUrl + "/apiLiveDjs";
+    private const string VenuesUrl    = BaseUrl + "/apiVenues";
     private const string FavoritesUrl = BaseUrl + "/getPluginFavorites";
     private const string SyncFavUrl   = BaseUrl + "/syncPluginFavorite";
     private const string ExchangeUrl  = BaseUrl + "/exchangePluginLinkCode";
@@ -40,6 +41,24 @@ public class RolladeckClient : IDisposable
         catch (Exception ex)
         {
             Plugin.Log.Error("Failed to fetch live DJs: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    // ── Venue directory ───────────────────────────────────────────────────
+
+    public async Task<VenuesResponse?> GetVenuesAsync()
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(VenuesUrl).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return JsonConvert.DeserializeObject<VenuesResponse>(json);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("Failed to fetch venue directory: {Message}", ex.Message);
             return null;
         }
     }

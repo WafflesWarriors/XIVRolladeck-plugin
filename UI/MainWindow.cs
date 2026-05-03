@@ -1,4 +1,4 @@
-using Dalamud.Bindings.ImGui;
+﻿using Dalamud.Bindings.ImGui;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using Dalamud.Interface;
 using Dalamud.Interface.Textures;
@@ -19,6 +19,7 @@ public class MainWindow : Window, IDisposable
     private DjSortMode _venueSortMode;
     private DjSortMode _savedDjSortMode;
     private DjSortMode _savedVenueSortMode;
+    private TabTarget? _pendingTab;
 
     private static readonly Vector2 DefaultWindowSize = new(530f, 800f);
 
@@ -34,12 +35,14 @@ public class MainWindow : Window, IDisposable
     }
 
     private readonly RefreshController _refresh;
-    private readonly FavoritesManager _favorites;
-    private readonly DJCard _djCard;
-    private readonly VenueCard _venueCard;
-    private readonly Plugin _plugin;
-    private readonly Configuration _config;
-    private readonly IPCLifestream _lifestream;
+    private readonly FavoritesManager  _favorites;
+    private readonly DJCard            _djCard;
+    private readonly VenueCard         _venueCard;
+    private readonly EventCard         _eventCard;
+    private readonly PartyFinderCard _pfCard;
+    private readonly Plugin            _plugin;
+    private readonly Configuration     _config;
+    private readonly IPCLifestream     _lifestream;
 
     public MainWindow(RefreshController refresh, FavoritesManager favorites, Configuration config, Plugin plugin,
                       IPluginLog log, IPCLifestream lifestream, INotificationManager notifications, ImageCacheService images)
@@ -52,13 +55,15 @@ public class MainWindow : Window, IDisposable
         _plugin = plugin;
         _lifestream = lifestream;
 
-        _djSortMode        = config.DefaultSortMode;
-        _venueSortMode     = config.DefaultVenueSortMode;
-        _savedDjSortMode   = config.DefaultSavedDjSortMode;
+        _djSortMode         = config.DefaultSortMode;
+        _venueSortMode      = config.DefaultVenueSortMode;
+        _savedDjSortMode    = config.DefaultSavedDjSortMode;
         _savedVenueSortMode = config.DefaultSavedVenueSortMode;
 
         _djCard    = new DJCard(_config, _favorites, images, _refresh, log, lifestream, notifications);
         _venueCard = new VenueCard(_config, _favorites, log, lifestream, notifications, images);
+        _pfCard    = new PartyFinderCard(lifestream, notifications, images);
+        _eventCard = new EventCard(_config, images, lifestream, notifications, log);
 
         Size = DefaultWindowSize;
         SizeCondition = ImGuiCond.FirstUseEver;
@@ -72,6 +77,11 @@ public class MainWindow : Window, IDisposable
     }
 
     public void Dispose() { }
+
+    public void RequestTabSwitch(TabTarget tab)
+    {
+        _pendingTab = tab;
+    }
 
     public override unsafe void PreDraw()
     {
@@ -90,7 +100,6 @@ public class MainWindow : Window, IDisposable
         {
             const float gap = 4f;
 
-            // RootNode->Height * Scale gives the actual rendered screen height
             float pfHeight = 0f;
             var atkUnit = (AtkUnitBase*)(nint)addon;
             if (atkUnit != null && atkUnit->RootNode != null)
@@ -165,7 +174,6 @@ public class MainWindow : Window, IDisposable
         }
         var logoScreenPos = ImGui.GetCursorScreenPos();
         ImGui.Dummy(new Vector2(logoSize, logoSize));
-        // Invisible button overlaid on the logo for click-to-open
         ImGui.SetCursorScreenPos(logoScreenPos);
         if (ImGui.InvisibleButton("##logolink", new Vector2(logoSize, logoSize)))
             Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
@@ -180,7 +188,6 @@ public class MainWindow : Window, IDisposable
         // ── Right group: Title row (line 1) + Search row (line 2) ───────────
         ImGui.BeginGroup();
 
-        // Line 1: "XIV ROLLADECK" left + "Updated X ago" right
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(1f, 0.42f, 0.55f, 1f), "XIV ROLLADECK");
         ImGui.SetWindowFontScale(1.0f);
@@ -195,7 +202,6 @@ public class MainWindow : Window, IDisposable
         ImGui.SetCursorPosX(contentRight - statusWidth);
         ImGui.TextDisabled(statusText);
 
-        // Line 2: search bar + refresh + address book
         ImGui.PushItemWidth(searchBarWidth);
         string search = _config.SearchTerm ?? "";
         if (ImGui.InputText("##SearchBar", ref search, 100))
@@ -209,7 +215,7 @@ public class MainWindow : Window, IDisposable
             var pos = ImGui.GetItemRectMin();
             ImGui.SetCursorScreenPos(new Vector2(pos.X + 4, pos.Y + 2));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 1f, 1f, 0.35f));
-            ImGui.TextUnformatted("Search DJs or Venues…");
+            ImGui.TextUnformatted("Search DJs, Venues or Events…");
             ImGui.PopStyleColor();
         }
 
@@ -258,15 +264,51 @@ public class MainWindow : Window, IDisposable
 
         if (ImGui.BeginTabBar("RolladeckTabs"))
         {
+            var pending = _pendingTab;
+            _pendingTab = null;
+
+            var venueFlags = pending == TabTarget.OpenVenues  ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+            var pfFlags    = pending == TabTarget.PartyFinder ? ImGuiTabItemFlags.SetSelected : ImGuiTabItemFlags.None;
+
             if (ImGui.BeginTabItem("Live DJs"))
             {
                 DrawLiveDjsTab();
                 ImGui.EndTabItem();
             }
 
-            if (ImGui.BeginTabItem("Open Venues"))
+            
+            if (ImGui.BeginTabItem("Open Venues", venueFlags))
             {
                 DrawLiveVenuesTab();
+                ImGui.EndTabItem();
+            }
+
+            // Events tab — shown when there are events, always present but with count badge
+            var evCount = _refresh.CurrentEvents.Count;
+            var evLabel = evCount > 0 ? $"Events ({evCount})###EventsTab" : "Events###EventsTab";
+            if (ImGui.BeginTabItem(evLabel))
+            {
+                DrawEventsTab();
+                ImGui.EndTabItem();
+            }
+
+            // Suppress PF listings for venues already confirmed open in Open Venues —
+            // those get a [PF] badge on their Open Venues card instead.
+            var liveAddrs = _refresh.CurrentVenues
+                .Where(v => v.Dj?.District != null && v.Dj.Ward.HasValue && v.Dj.Plot.HasValue)
+                .Select(v => (v.Dj!.District!.ToLowerInvariant(), v.Dj.Ward, v.Dj.Plot))
+                .ToHashSet();
+            var pfListings = Plugin.PartyFinderMonitor.VenueListings
+                .Where(l => !liveAddrs.Contains(
+                    (l.Address?.District?.ToLowerInvariant() ?? "", l.Address?.Ward, l.Address?.Plot)))
+                .ToList();
+            string pfLabel = pfListings.Count > 0
+                ? $"Party Finder ({pfListings.Count})##pfinder"
+                : "Party Finder##pfinder";
+            //bool pfOpen = true;
+            if (ImGui.BeginTabItem(pfLabel, pfFlags))
+            {
+                DrawPartyFinderTab(pfListings);
                 ImGui.EndTabItem();
             }
 
@@ -291,17 +333,12 @@ public class MainWindow : Window, IDisposable
     /// <summary>
     /// Draws the unified tab header: purple title+count on the left,
     /// [All DCs] [Card/Compact toggle] [Sort] right-aligned.
-    /// sortPopupId/sortMode/onSortChange are used for the sort popup.
     /// </summary>
     private void DrawTabHeader(string title, int count, string sortPopupId,
         ref DjSortMode sortMode, Action onSortChanged)
     {
         var contentRight = ImGui.GetContentRegionMax().X;
 
-        // Right-side buttons — measure widths so we can push title left of them
-        // Sort button: icon only (~24px frame)
-        // Toggle button: icon only (~24px frame)
-        // DC button: variable text
         const float btnSpacing = 4f;
         const float iconBtnW   = 24f;
 
@@ -416,7 +453,7 @@ public class MainWindow : Window, IDisposable
 
         if (djs.Count == 0)
         {
-            DrawEmptyState("🌙 No DJs currently live");
+            DrawEmptyState("No DJs currently live");
             return;
         }
 
@@ -441,7 +478,7 @@ public class MainWindow : Window, IDisposable
 
         if (venues.Count == 0)
         {
-            DrawEmptyState("🏠 No venues currently open");
+            DrawEmptyState("No venues currently open");
             return;
         }
 
@@ -451,6 +488,260 @@ public class MainWindow : Window, IDisposable
         ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
         foreach (var venue in sorted)
             _venueCard.Draw(venue, _config.CardViewMode);
+        ImGui.EndChild();
+    }
+
+    private void DrawEventsTab()
+    {
+        var events = _refresh.CurrentEvents;
+
+        // Simple header: title + DC filter. Events don't sort by viewer count so we use a
+        // minimal header rather than the full DrawTabHeader (no sort popup needed).
+        var contentRight = ImGui.GetContentRegionMax().X;
+        const float btnSpacing = 4f;
+
+        bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
+        string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
+                         : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
+                         : "All DCs";
+        float dcBtnW = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + btnSpacing;
+
+        ImGui.SetWindowFontScale(1.25f);
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), $"Events — {events.Count}");
+        ImGui.SetWindowFontScale(1.0f);
+
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(contentRight - dcBtnW);
+        if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
+        if (ImGui.Button($"{dcLabel}##dchdr_events")) ImGui.OpenPopup("QuickDC_events");
+        if (hasDcFilter) ImGui.PopStyleColor();
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
+
+        if (ImGui.BeginPopup("QuickDC_events"))
+        {
+            if (ImGui.Selectable("All DCs", !hasDcFilter))
+            {
+                _config.SelectedRegion     = "";
+                _config.SelectedDataCenter = "";
+                _config.SelectedWorld      = "";
+                _plugin.SaveConfig();
+                _refresh.ReprocessCurrentData();
+            }
+            ImGui.Separator();
+            foreach (var (region, dcs) in RegionData.Regions)
+            {
+                ImGui.TextDisabled(region);
+                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
+                {
+                    _config.SelectedRegion     = region;
+                    _config.SelectedDataCenter = "";
+                    _config.SelectedWorld      = "";
+                    _plugin.SaveConfig();
+                    _refresh.ReprocessCurrentData();
+                }
+                foreach (var dc in dcs.Keys)
+                {
+                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
+                    {
+                        _config.SelectedRegion     = "";
+                        _config.SelectedDataCenter = dc;
+                        _config.SelectedWorld      = "";
+                        _plugin.SaveConfig();
+                        _refresh.ReprocessCurrentData();
+                    }
+                }
+            }
+            ImGui.EndPopup();
+        }
+
+        ImGui.Spacing();
+
+        if (events.Count == 0)
+        {
+            var windowWidth = ImGui.GetWindowWidth();
+
+            ImGui.Spacing();
+            ImGui.Spacing();
+
+            const string msg = "No events right now";
+            ImGui.SetWindowFontScale(1.15f);
+            var msgSize = ImGui.CalcTextSize(msg);
+            ImGui.SetCursorPosX((windowWidth - msgSize.X) * 0.5f);
+            ImGui.TextColored(new Vector4(1f, 1f, 1f, 0.55f), msg);
+            ImGui.SetWindowFontScale(1.0f);
+
+            ImGui.Spacing();
+
+            const string sub = "Visit ";
+            const string link = "xivrolladeck.com";
+            const string subEnd = " for upcoming events";
+            float totalW = ImGui.CalcTextSize(sub).X
+                        + ImGui.CalcTextSize(link).X
+                        + ImGui.CalcTextSize(subEnd).X;
+            ImGui.SetCursorPosX((windowWidth - totalW) * 0.5f);
+            ImGui.TextColored(new Vector4(1f, 1f, 1f, 0.35f), sub);
+            ImGui.SameLine(0, 0);
+            ImGui.TextColored(new Vector4(0.4f, 0.7f, 1f, 0.8f), link);
+            if (ImGui.IsItemHovered()) { ImGui.SetMouseCursor(ImGuiMouseCursor.Hand); ImGui.SetTooltip("Open xivrolladeck.com"); }
+            if (ImGui.IsItemClicked()) Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
+            ImGui.SameLine(0, 0);
+            ImGui.TextColored(new Vector4(1f, 1f, 1f, 0.35f), subEnd);
+
+            ImGui.Spacing();
+            ImGui.Spacing();
+            return;
+        }
+
+        // Sort: happening now first, then by start time
+        var sorted = events
+            .OrderByDescending(e => e.IsActiveNow)
+            .ThenBy(e => e.StartDate, StringComparer.Ordinal)
+            .ToList();
+
+        var liveDjs = _refresh.CurrentDJs;
+
+        // Split into happening now vs later today for a section header
+        var nowEvents   = sorted.Where(e => e.IsActiveNow).ToList();
+        var laterEvents = sorted.Where(e => !e.IsActiveNow).ToList();
+
+        _eventCard.SetChildContext("EventListRegion");
+        ImGui.BeginChild("EventListRegion", new Vector2(0, -5), true);
+
+        if (nowEvents.Count > 0)
+        {
+            if (laterEvents.Count > 0)
+            {
+                // Only show section header if we have both buckets
+                ImGui.TextColored(new Vector4(0.4f, 1f, 0.5f, 0.8f), "  Happening Now");
+                ImGui.Separator();
+                ImGui.Spacing();
+            }
+
+            foreach (var ev in nowEvents)
+                _eventCard.Draw(ev, liveDjs, _config.CardViewMode);
+        }
+
+        if (laterEvents.Count > 0)
+        {
+            if (nowEvents.Count > 0)
+            {
+                ImGui.Spacing();
+                ImGui.TextColored(new Vector4(0.6f, 0.6f, 0.8f, 0.8f), "  Coming Up");
+                ImGui.Separator();
+                ImGui.Spacing();
+            }
+
+            foreach (var ev in laterEvents)
+                _eventCard.Draw(ev, liveDjs, _config.CardViewMode);
+        }
+
+        ImGui.EndChild();
+    }
+
+    private void DrawPartyFinderTab(System.Collections.Generic.List<EnrichedPFListing> listings)
+    {
+        int matched   = listings.Count(l => l.HasRolladeckMatch);
+        int unmatched = listings.Count - matched;
+
+        // Header
+        ImGui.SetWindowFontScale(1.25f);
+        ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f),
+            $"Party Finder — {listings.Count} venue{(listings.Count == 1 ? "" : "s")}");
+        ImGui.SetWindowFontScale(1.0f);
+
+        if (matched > 0 || unmatched > 0)
+        {
+            ImGui.SameLine(0, 12f);
+            if (matched > 0)
+            {
+                ImGui.PushFont(UiBuilder.IconFont);
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.5f, 1f, 0.6f, 1f));
+                ImGui.TextUnformatted(FontAwesomeIcon.CheckCircle.ToIconString());
+                ImGui.PopStyleColor();
+                ImGui.PopFont();
+                ImGui.SameLine(0, 3f);
+                ImGui.TextDisabled($"{matched} matched");
+            }
+            if (unmatched > 0)
+            {
+                if (matched > 0) ImGui.SameLine(0, 10f);
+                ImGui.TextDisabled($"{unmatched} unknown");
+            }
+        }
+
+        ImGui.Spacing();
+
+        if (listings.Count == 0)
+        {
+            ImGui.Spacing();
+            ImGui.TextDisabled("No venue listings detected in Party Finder.");
+            ImGui.Spacing();
+            ImGui.TextDisabled("Open Party Finder to see enriched venue listings here.");
+            return;
+        }
+
+        var openNow   = listings.Where(l => l.IsOpenNow).ToList();
+        var uncertain = listings.Where(l => !l.IsOpenNow).ToList();
+
+        _pfCard.SetChildContext("PFListings");
+        ImGui.BeginChild("PFListings", new Vector2(0, 0), false);
+
+        int i = 0;
+
+        if (openNow.Count > 0)
+        {
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 1f, 0.5f, 1f));
+            ImGui.TextUnformatted(FontAwesomeIcon.DoorOpen.ToIconString());
+            ImGui.PopStyleColor();
+            ImGui.PopFont();
+            ImGui.SameLine(0, 5f);
+            ImGui.TextColored(new Vector4(0.9f, 1f, 0.85f, 1f), $"Likely Open Now — {openNow.Count}");
+            ImGui.Spacing();
+
+            // Matched first within Open Now
+            foreach (var l in openNow)
+            {
+                if (!l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+            foreach (var l in openNow)
+            {
+                if (l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+        }
+
+        if (uncertain.Count > 0)
+        {
+            if (openNow.Count > 0)
+            {
+                ImGui.Spacing();
+                ImGui.Separator();
+                ImGui.Spacing();
+            }
+
+            ImGui.PushFont(UiBuilder.IconFont);
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.75f, 0.55f, 1f, 0.9f));
+            ImGui.TextUnformatted(FontAwesomeIcon.Clock.ToIconString());
+            ImGui.PopStyleColor();
+            ImGui.PopFont();
+            ImGui.SameLine(0, 5f);
+            ImGui.TextColored(new Vector4(0.75f, 0.55f, 1f, 0.9f), $"Upcoming / Unconfirmed — {uncertain.Count}");
+            ImGui.Spacing();
+
+            foreach (var l in uncertain)
+            {
+                if (!l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+            foreach (var l in uncertain)
+            {
+                if (l.HasRolladeckMatch) continue;
+                _pfCard.Draw(l, $"{l.ListingId}_{i++}");
+            }
+        }
+
         ImGui.EndChild();
     }
 
@@ -605,7 +896,6 @@ public class MainWindow : Window, IDisposable
 
     /// <summary>
     /// Draws only the right-aligned buttons (DC filter, view toggle, sort) with no title.
-    /// Used by Saved DJs and Saved Venues tabs where section headers serve as the titles.
     /// </summary>
     private void DrawTabButtons(string sortPopupId, ref DjSortMode sortMode, Action onSortChanged)
     {

@@ -10,12 +10,17 @@ public class LiveDJService : IDisposable
     private readonly RolladeckClient _client = new();
     private readonly TimeSpan _manualCooldown = TimeSpan.FromSeconds(180);
 
-    private readonly List<LiveDJ> _currentDJs = new();
+    private readonly List<LiveDJ>           _currentDJs    = new();
+    private readonly List<RolladeckEvent>   _currentEvents = new();
     private DateTime _lastManualRefresh = DateTime.MinValue;
 
     private LiveDJ? _debugFakeDJ = null;
     public bool HasDebugFakeDJ => _debugFakeDJ != null;
     public void SetDebugFakeDJ(LiveDJ? dj) => _debugFakeDJ = dj;
+    private RolladeckEvent? _debugFakeEvent = null;
+    public bool HasDebugFakeEvent => _debugFakeEvent != null;
+    public void SetDebugFakeEvent(RolladeckEvent? ev) => _debugFakeEvent = ev;
+
 
     public IReadOnlyList<LiveDJ> CurrentDJs => _currentDJs;
 
@@ -23,6 +28,13 @@ public class LiveDJService : IDisposable
     {
         if (_debugFakeDJ == null) return CurrentDJs;
         var list = new List<LiveDJ>(_currentDJs) { _debugFakeDJ };
+        return list;
+    }
+
+    public IReadOnlyList<RolladeckEvent> GetLiveEvents()
+    {   
+        if (_debugFakeEvent == null) return _currentEvents;
+        var list = new List<RolladeckEvent>(_currentEvents) { _debugFakeEvent };
         return list;
     }
 
@@ -45,7 +57,6 @@ public class LiveDJService : IDisposable
 
         IsRefreshing = true;
         LastError = "";
-
 
         try
         {
@@ -78,8 +89,12 @@ public class LiveDJService : IDisposable
             _currentDJs.Clear();
             _currentDJs.AddRange(allDjs.Where(dj => !string.IsNullOrWhiteSpace(dj.Address)));
 
-            LastUpdated = DateTime.UtcNow;
+            // Store events — API already filters to active + 24h lookahead
+            _currentEvents.Clear();
+            if (response.Events != null)
+                _currentEvents.AddRange(response.Events);
 
+            LastUpdated = DateTime.UtcNow;
 
             if (DateTime.TryParse(response.CacheExpiresAt, out var expires))
                 CacheExpiresAt = expires.ToUniversalTime();
@@ -93,6 +108,7 @@ public class LiveDJService : IDisposable
             IsRefreshing = false;
         }
     }
+
     public IReadOnlyList<Venue> GetLiveVenues()
     {
         var source = _debugFakeDJ != null
@@ -107,7 +123,6 @@ public class LiveDJService : IDisposable
             ))
             .ToList();
     }
-
 
     public TimeSpan TimeUntilCacheExpiry =>
         CacheExpiresAt > DateTime.UtcNow

@@ -19,8 +19,9 @@ public class RefreshController : IDisposable
     private DateTime _nextRefresh = DateTime.MinValue;
     private bool _isRefreshing = false;
 
-    public IReadOnlyList<LiveDJ> CurrentDJs { get; private set; } = Array.Empty<LiveDJ>();
-    public IReadOnlyList<Venue> CurrentVenues { get; private set; } = Array.Empty<Venue>();
+    public IReadOnlyList<LiveDJ>          CurrentDJs    { get; private set; } = Array.Empty<LiveDJ>();
+    public IReadOnlyList<Venue>           CurrentVenues { get; private set; } = Array.Empty<Venue>();
+    public IReadOnlyList<RolladeckEvent>  CurrentEvents { get; private set; } = Array.Empty<RolladeckEvent>();
 
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
 
@@ -66,32 +67,31 @@ public class RefreshController : IDisposable
     // ── Debug DJ injection ───────────────────────────────────────────────────
 
     public bool HasDebugFakeDJ => _service.HasDebugFakeDJ;
-
-    /// <summary>
-    /// Injects or removes a fake live DJ for testing. Re-processes display immediately
-    /// without hitting the network.
-    /// </summary>
     public void SetDebugFakeDJ(LiveDJ? dj)
     {
         _service.SetDebugFakeDJ(dj);
         ReprocessCurrentData();
     }
+    public bool HasDebugFakeEvent => _service.HasDebugFakeEvent;
+    public void SetDebugFakeEvent(RolladeckEvent? ev)
+    {
+        _service.SetDebugFakeEvent(ev);
+        ReprocessCurrentData();
+    }
 
-    /// <summary>
-    /// Re-runs filtering and fires OnDataUpdated without fetching from the API.
-    /// Used after debug state changes to update the display immediately.
-    /// </summary>
     public void ReprocessCurrentData()
     {
         var allDjs    = _service.GetLiveDJs();
         var allVenues = _service.GetLiveVenues();
+        var allEvents = _service.GetLiveEvents();
 
-        ApplyFilters(allDjs, allVenues);
+        ApplyFilters(allDjs, allVenues, allEvents);
 
         OnDataUpdated?.Invoke();
     }
 
-    private void ApplyFilters(IReadOnlyList<LiveDJ> allDjs, IReadOnlyList<Venue> allVenues)
+    private void ApplyFilters(IReadOnlyList<LiveDJ> allDjs, IReadOnlyList<Venue> allVenues,
+                              IReadOnlyList<RolladeckEvent> allEvents)
     {
         string search = _config.SearchTerm?.Trim().ToLowerInvariant() ?? "";
 
@@ -109,16 +109,28 @@ public class RefreshController : IDisposable
             .Where(v =>
                 v != null &&
                 v.Dj != null &&
+                v.Name != "(Unnamed Venue)" &&
                 (string.IsNullOrEmpty(_config.SelectedRegion)     || v.Dj.Region     == _config.SelectedRegion) &&
                 (string.IsNullOrEmpty(_config.SelectedDataCenter) || v.Dj.DataCenter == _config.SelectedDataCenter) &&
                 (string.IsNullOrEmpty(_config.SelectedWorld)      || v.Dj.World      == _config.SelectedWorld) &&
                 (string.IsNullOrEmpty(search) || v.Dj.DjName.ToLowerInvariant().Contains(search) || v.Name.ToLowerInvariant().Contains(search))
             )
             .ToList();
+
+        // Events: filter by region/DC/server; search matches event name or venue name
+        CurrentEvents = allEvents
+            .Where(ev =>
+                ev != null &&
+                (string.IsNullOrEmpty(_config.SelectedRegion)     || ev.Region     == _config.SelectedRegion) &&
+                (string.IsNullOrEmpty(_config.SelectedDataCenter) || ev.DataCenter == _config.SelectedDataCenter) &&
+                (string.IsNullOrEmpty(_config.SelectedWorld)      || ev.Server     == _config.SelectedWorld) &&
+                (string.IsNullOrEmpty(search) ||
+                 ev.Name.ToLowerInvariant().Contains(search) ||
+                 (ev.VenueName?.ToLowerInvariant().Contains(search) ?? false))
+            )
+            .ToList();
     }
 
-    // Safely awaits a Task on a background thread and logs any unhandled exceptions
-    // instead of letting them propagate to the game's unhandled exception handler.
     private void FireAndForget(Task task)
     {
         task.ContinueWith(
@@ -138,13 +150,15 @@ public class RefreshController : IDisposable
         {
             await _service.RefreshAsync();
 
-            // Notifications always see the full unfiltered live state.
-            var allDjs = _service.GetLiveDJs();
+            var allDjs    = _service.GetLiveDJs();
             var allVenues = _service.GetLiveVenues();
+            var allEvents = _service.GetLiveEvents();
+
+            // Notifications always see the full unfiltered live state.
             _notifications.ProcessLiveState(allDjs, allVenues);
 
             // Apply region/DC/world/search filtering for display only
-            ApplyFilters(allDjs, allVenues);
+            ApplyFilters(allDjs, allVenues, allEvents);
             LastUpdated = DateTime.Now;
             OnDataUpdated?.Invoke();
         }

@@ -278,11 +278,20 @@ public class ConfigWindow : Window
         _syncBusy   = true;
         _syncStatus = "";
 
-        await _favorites.SyncFromWebAsync().ConfigureAwait(false);
-        _refresh.ReprocessCurrentData();
-
-        _syncStatus = "✓ Synced";
-        _syncBusy   = false;
+        try
+        {
+            await _favorites.SyncFromWebAsync().ConfigureAwait(false);
+            _refresh.ReprocessCurrentData();
+            _syncStatus = "✓ Synced";
+        }
+        catch (Exception ex)
+        {
+            _syncStatus = $"✗ Sync failed: {ex.Message}";
+        }
+        finally
+        {
+            _syncBusy = false;
+        }
 
         await System.Threading.Tasks.Task.Delay(3000).ConfigureAwait(false);
         _syncStatus = "";
@@ -603,6 +612,60 @@ public class ConfigWindow : Window
         }
 
         if (!canInject) ImGui.EndDisabled();
+
+        // ── Debug event injection ─────────────────────────────────────────────
+
+        ImGui.Spacing();
+
+        bool evActive = _refresh.HasDebugFakeEvent;
+
+        if (evActive)
+            ImGui.TextColored(new Vector4(1f, 0.6f, 0.1f, 1f), "\u26a0 Debug Event is LIVE in the app");
+        else
+            ImGui.TextDisabled("Debug Event: off");
+
+        ImGui.Spacing();
+
+        if (!evActive)
+        {
+            if (ImGui.Button("Inject Debug Event"))
+            {
+                var fakeEvent = new RolladeckEvent
+                {
+                    Id          = "debug-event-001",
+                    Name        = "[DEBUG] Test Event",
+                    StartDate   = DateTime.UtcNow.AddMinutes(-30).ToString("o"),
+                    EndDate     = DateTime.UtcNow.AddHours(2).ToString("o"),
+                    VenueName   = "Debug Venue",
+                    VenueLogoUrl = "https://xivrolladeck.com/images/XIVRolladeckLogo.png",
+                    BannerUrl   = null,
+                    Description = "This is a debug event injected for testing.",
+                    IsOfficial  = true,
+                    IsFeatured  = true,
+                    IsCharity   = true,
+                    Lineup = new List<EventLineupEntry>
+                    {
+                        new() { DjName = "Swage", DjId = "", TimeSlot = $"{DateTime.Now.AddHours(-2):h:mm tt} – {DateTime.Now.AddHours(-1):h:mm tt}" },
+                        new() { DjName = "Miki Tomoe", DjId = null, TimeSlot = $"{DateTime.Now.AddHours(1):h:mm tt} – {DateTime.Now.AddHours(2):h:mm tt}" },
+                    },
+                    LocationType = "housing",
+                    District    = hd.InHousing ? hd.DistrictName : "Goblet",
+                    Ward        = hd.InHousing ? hd.RawWard + 1  : 7,
+                    Plot        = hd.InHousing ? hd.RawPlot + 1  : 35,
+                    Server      = hd.InHousing ? hd.PlayerWorld  : "Exodus",
+                    DataCenter  = hd.InHousing ? hd.PlayerDC     : "Primal",
+                    Region      = "NA",
+                };
+                _refresh.SetDebugFakeEvent(fakeEvent);
+            }
+        }
+        else
+        {
+            if (ImGui.Button("Remove Debug Event"))
+                _refresh.SetDebugFakeEvent(null);
+        }
+
+        // ── End of debug injection ────────────────────────────────────────────
 
         ImGui.Spacing();
 

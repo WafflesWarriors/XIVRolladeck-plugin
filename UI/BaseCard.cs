@@ -20,9 +20,9 @@ public abstract class BaseCard
     private const float MinCardWidth  = 390f; // never narrower than this (e.g. saved cards with few buttons)
 
     private Vector2 _cardStart;
-    private float   _cardWidth = 0f;
+    private static float _cardWidth = 0f;
     private string  _currentChild = "";
-    private readonly System.Collections.Generic.Dictionary<string, float> _childWidths = new();
+    private static readonly System.Collections.Generic.Dictionary<string, float> _childWidths = new();
 
     /// <summary>
     /// Call before each BeginChild that renders cards. Switches the width context

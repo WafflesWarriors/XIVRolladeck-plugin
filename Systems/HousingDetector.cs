@@ -83,7 +83,7 @@ public sealed class HousingDetector : IDisposable
 
     // ── Territory change ─────────────────────────────────────────────────────
 
-    private void OnTerritoryChanged(ushort territoryId)
+    private void OnTerritoryChanged(uint territoryId)
     {
         if (!_config.EnableHousingDetection) return;
         _pendingCheck         = true;
@@ -114,9 +114,9 @@ public sealed class HousingDetector : IDisposable
     private unsafe bool IsReadyToCheck()
     {
         // LocalPlayer can also be null for a few frames after a territory change
-#pragma warning disable CS0618
-        if (_clientState.LocalPlayer == null) return false;
-#pragma warning restore CS0618
+
+        if (Plugin.ObjectTable.LocalPlayer == null) return false;
+
         var hm = HousingManager.Instance();
         return hm != null && hm->IndoorTerritory != null;
     }
@@ -128,13 +128,13 @@ public sealed class HousingDetector : IDisposable
         if (DateTime.UtcNow < _locationRefreshAt) return;
         _locationRefreshAt = DateTime.UtcNow.AddSeconds(1);
 
-#pragma warning disable CS0618
-        var player = _clientState.LocalPlayer;
+
+        var player = Plugin.ObjectTable.LocalPlayer;
         if (player == null) { CurrentPlayerLocation = null; return; }
         var world     = player.CurrentWorld.Value;
         var worldName = world.Name.ToString();
         var dcName    = world.DataCenter.Value.Name.ToString();
-#pragma warning restore CS0618
+
         var region = GetRegionFromDC(dcName);
 
         var hm = HousingManager.Instance();
@@ -186,9 +186,9 @@ public sealed class HousingDetector : IDisposable
                 return;
             }
 
-#pragma warning disable CS0618
-            var playerWorld = _clientState.LocalPlayer?.CurrentWorld.Value.Name.ToString();
-#pragma warning restore CS0618
+
+            var playerWorld = Plugin.ObjectTable.LocalPlayer?.CurrentWorld.Value.Name.ToString();
+
             if (string.IsNullOrWhiteSpace(playerWorld)) return;
 
             var addressKey = $"{playerWorld}|{districtName}|{apiWard}|{apiPlot}".ToLowerInvariant();
@@ -238,7 +238,7 @@ public sealed class HousingDetector : IDisposable
         if (string.IsNullOrWhiteSpace(username)) return;
 
         var where   = string.IsNullOrWhiteSpace(dj.VenueName) ? "live here!" : $"live at {dj.VenueName.Trim()}!";
-        var url     = $"https://xivrolladeck.com/{username}";
+        var url     = $"https://xivrolladeck.com/{username}?utm_source=plugin&utm_medium=dalamud";
 
         // Queue images — DrawActions fires every frame so they'll appear as soon as loaded
         var bannerKey = string.IsNullOrWhiteSpace(dj.DjBannerUrl) ? null : $"vd_banner_{username}";
@@ -309,7 +309,7 @@ public sealed class HousingDetector : IDisposable
     public unsafe HousingDebugState GetDebugState()
     {
 #pragma warning disable CS0618
-        var world        = _clientState.LocalPlayer?.CurrentWorld.Value;
+        var world        = Plugin.ObjectTable.LocalPlayer?.CurrentWorld.Value;
         var playerWorld  = world?.Name.ToString() ?? "(no player)";
         var playerDC     = world?.DataCenter.Value.Name.ToString() ?? "";
 #pragma warning restore CS0618
