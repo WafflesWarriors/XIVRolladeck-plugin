@@ -44,6 +44,14 @@ public class Configuration : IPluginConfiguration
     public Dictionary<string, LiveDJ> SavedDjCache { get; set; } = new();
     public Dictionary<string, Venue> SavedVenueCache { get; set; } = new();
 
+    // Parsing rules cache (refreshed from apiParsingRules, 24h TTL)
+    public Dictionary<string, string> CachedServerAbbreviations     { get; set; } = new();
+    public Dictionary<string, string> CachedDatacenterAbbreviations { get; set; } = new();
+    public Dictionary<string, string> CachedDistrictAbbreviations   { get; set; } = new();
+    public Dictionary<string, string> CachedCityStateAbbreviations  { get; set; } = new();
+    public Dictionary<string, string> CachedZoneAbbreviations       { get; set; } = new();
+    public DateTime ParsingRulesLastFetched { get; set; } = DateTime.MinValue;
+
     // Plugin account sync
     public string? PluginToken { get; set; } = null;
     public bool IsLinked => !string.IsNullOrEmpty(PluginToken);

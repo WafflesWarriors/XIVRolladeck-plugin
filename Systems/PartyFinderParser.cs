@@ -107,10 +107,14 @@ public static partial class PartyFinderParser
     /// Attempts to parse a housing venue address from a raw PF description string.
     /// Returns false if the text contains no recognisable housing address,
     /// or if the listing is for an apartment (excluded by design).
+    /// External abbreviation dicts (from apiParsingRules) are tried before the
+    /// hardcoded fallbacks so that Firestore updates propagate without a plugin update.
     /// </summary>
     public static bool TryParse(
         string description,
         IReadOnlyCollection<string> knownServers,
+        IReadOnlyDictionary<string, string>? externalServerAbbreviations,
+        IReadOnlyDictionary<string, string>? externalDistrictAbbreviations,
         out ParsedPFAddress result)
     {
         result = new ParsedPFAddress();
@@ -136,30 +140,61 @@ public static partial class PartyFinderParser
         result.Plot = plot;
 
         // --- District ---
-        foreach (var (alias, canonical) in DistrictMap)
+        // Try external (Firestore) abbreviations first, then hardcoded fallbacks.
+        if (externalDistrictAbbreviations != null)
         {
-            // Use letter-only lookahead/lookbehind so underscores and hyphens
-            // act as separators (regex \b treats _ as a word character, which
-            // breaks formats like Kraken_Empy_W1P22).
-            var pattern = $@"(?<![A-Za-z]){Regex.Escape(alias)}(?![A-Za-z])";
-
-            if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+            foreach (var (alias, canonical) in externalDistrictAbbreviations)
             {
-                result.District = canonical;
-                break;
+                var pattern = $@"(?<![A-Za-z]){Regex.Escape(alias)}(?![A-Za-z])";
+                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                {
+                    result.District = canonical;
+                    break;
+                }
+            }
+        }
+
+        if (result.District == null)
+        {
+            foreach (var (alias, canonical) in DistrictMap)
+            {
+                var pattern = $@"(?<![A-Za-z]){Regex.Escape(alias)}(?![A-Za-z])";
+                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                {
+                    result.District = canonical;
+                    break;
+                }
             }
         }
 
         // --- Server ---
-        // First try abbreviations (Sagi → Sagittarius, etc.)
-        foreach (var (abbrev, canonical) in ServerAbbreviations)
+        // Try external abbreviations first (Levi → Leviathan, Cuchu → Cuchulainn, etc.)
+        if (externalServerAbbreviations != null)
         {
-            if (!knownServers.Any(s => string.Equals(s, canonical, StringComparison.OrdinalIgnoreCase))) continue;
-            var pattern = $@"(?<![A-Za-z]){Regex.Escape(abbrev)}(?![A-Za-z])";
-            if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+            foreach (var (abbrev, canonical) in externalServerAbbreviations)
             {
-                result.Server = canonical;
-                break;
+                if (!knownServers.Any(s => string.Equals(s, canonical, StringComparison.OrdinalIgnoreCase))) continue;
+                var pattern = $@"(?<![A-Za-z]){Regex.Escape(abbrev)}(?![A-Za-z])";
+                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                {
+                    result.Server = canonical;
+                    break;
+                }
+            }
+        }
+
+        // Fall back to hardcoded abbreviations
+        if (result.Server == null)
+        {
+            foreach (var (abbrev, canonical) in ServerAbbreviations)
+            {
+                if (!knownServers.Any(s => string.Equals(s, canonical, StringComparison.OrdinalIgnoreCase))) continue;
+                var pattern = $@"(?<![A-Za-z]){Regex.Escape(abbrev)}(?![A-Za-z])";
+                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                {
+                    result.Server = canonical;
+                    break;
+                }
             }
         }
 

@@ -96,6 +96,67 @@ When a DJ or venue is tracked, a snapshot is written into `SavedDjCache` / `Save
 
 ---
 
+## VenueDirectoryService
+
+**File:** `Systems/VenueDirectoryService.cs`
+
+Caches the full Rolladeck venue list and the Firestore parsing rules, and provides address-based venue lookup for `PartyFinderMonitor`.
+
+### Caches
+
+| Cache | TTL | Storage |
+|---|---|---|
+| Venue list (`_venues`) | 1 hour | In-memory only |
+| Parsing rules | 24 hours | `Configuration` (persisted to disk) |
+
+Both are refreshed in `RefreshAsync()`, called once at plugin startup via `Plugin.cs`. The venue TTL is in-memory, so it resets on game restart. The parsing rules TTL is stored in `Configuration.ParsingRulesLastFetched`, so a fresh game session won't re-fetch rules that were loaded less than 24 hours ago.
+
+### Parsing Rules Refresh
+
+`RefreshParsingRulesAsync()` calls `RolladeckClient.GetParsingRulesAsync()` (the `apiParsingRules` Cloud Function) and writes all five rule dictionaries into `Configuration`, then saves. On failure the method returns silently — the plugin falls back to the hardcoded abbreviations in `PartyFinderParser`.
+
+### Exposed Properties
+
+| Property | Type | Description |
+|---|---|---|
+| `Venues` | `IReadOnlyList<VenueInfo>` | Full venue list |
+| `KnownServers` | `IReadOnlyCollection<string>` | Distinct server names from venue list |
+| `ServerAbbreviations` | `IReadOnlyDictionary<string, string>` | From `Configuration.CachedServerAbbreviations` |
+| `DistrictAbbreviations` | `IReadOnlyDictionary<string, string>` | From `Configuration.CachedDistrictAbbreviations` |
+| `DatacenterAbbreviations` | `IReadOnlyDictionary<string, string>` | From `Configuration.CachedDatacenterAbbreviations` |
+| `IsLoaded` | `bool` | True once venue list is populated |
+
+### TryMatch
+
+`TryMatch(ParsedPFAddress)` requires all four fields (server + district + ward + plot) to be non-null. Returns the first `VenueInfo` that matches all four, or `null`.
+
+---
+
+## PartyFinderMonitor
+
+**File:** `Systems/PartyFinderMonitor.cs`
+
+Subscribes to `IPartyFinderGui.ReceiveListing`, parses each listing's description for a housing address, and enriches matching listings with Rolladeck venue data.
+
+### Storage
+
+Listings are stored in a `ConcurrentDictionary<ulong, EnrichedPFListing>` keyed by listing ID. The dictionary is updated on every `ReceiveListing` event — existing entries are overwritten, non-venue listings are removed.
+
+### Key Views
+
+| Property | Description |
+|---|---|
+| `EnrichedListings` | All stored listings |
+| `VenueListings` | Deduplicated by `(District, Ward, Plot)` — one card per address; prefers Rolladeck-matched entry |
+| `MatchedListings` | Only listings with a Rolladeck venue match |
+| `UnknownVenueListings` | Parsed address but no Rolladeck match — candidates for venue submission |
+
+### Reprocess
+
+`Reprocess()` re-runs `TryParse` **and** `TryMatch` on every cached listing's raw description using the current state of `VenueDirectoryService`. Call this after `VenueDirectoryService.RefreshAsync()` completes — it corrects listings received before the parsing rules HTTP response arrived (race condition on startup).
+
+---
+
 ## HousingDetector
 
 **File:** `Systems/HousingDetector.cs`

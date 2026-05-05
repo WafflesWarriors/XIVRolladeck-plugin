@@ -67,7 +67,8 @@ public class PartyFinderMonitor : IDisposable
     {
         var description = listing.Description.TextValue ?? "";
 
-        if (!PartyFinderParser.TryParse(description, _directory.KnownServers, out var address))
+        if (!PartyFinderParser.TryParse(description, _directory.KnownServers,
+                _directory.ServerAbbreviations, _directory.DistrictAbbreviations, out var address))
         {
             // Not a venue listing — drop any stale entry
             _listings.TryRemove(listing.Id, out _);
@@ -94,16 +95,25 @@ public class PartyFinderMonitor : IDisposable
     }
 
     /// <summary>
-    /// Re-evaluates all stored parsed addresses against the venue directory.
-    /// Call after VenueDirectoryService.RefreshAsync() completes.
+    /// Re-parses and re-matches all cached listings against the current venue directory and
+    /// abbreviation rules. Call after VenueDirectoryService.RefreshAsync() completes so that
+    /// listings received before the rules HTTP response arrived get their server resolved.
     /// </summary>
     public void Reprocess()
     {
         foreach (var (id, entry) in _listings)
         {
-            if (entry.Address == null) continue;
-            var matched = _directory.TryMatch(entry.Address);
-            _listings[id] = entry with { MatchedVenue = matched };
+            if (string.IsNullOrEmpty(entry.Description)) continue;
+
+            if (!PartyFinderParser.TryParse(entry.Description, _directory.KnownServers,
+                    _directory.ServerAbbreviations, _directory.DistrictAbbreviations, out var address))
+            {
+                _listings.TryRemove(id, out _);
+                continue;
+            }
+
+            var matched = _directory.IsLoaded ? _directory.TryMatch(address) : null;
+            _listings[id] = entry with { Address = address, MatchedVenue = matched };
         }
     }
 

@@ -9,31 +9,42 @@ namespace XIVRolladeck.Systems;
 
 /// <summary>
 /// Caches the full Rolladeck venue list from apiVenues and provides address-based lookup.
+/// Also caches parsing rules (server/district/datacenter abbreviations) from apiParsingRules with a 24h TTL.
 /// Used by PartyFinderMonitor to match parsed PF addresses against known venues.
 /// </summary>
 public class VenueDirectoryService : IDisposable
 {
     private readonly RolladeckClient _client;
+    private readonly Configuration   _config;
 
-    private List<VenueInfo>  _venues      = new();
+    private List<VenueInfo>  _venues       = new();
     private HashSet<string>  _knownServers = new(StringComparer.OrdinalIgnoreCase);
-    private DateTime         _lastFetch   = DateTime.MinValue;
+    private DateTime         _lastFetch    = DateTime.MinValue;
 
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan VenueCacheDuration = TimeSpan.FromHours(1);
+    private static readonly TimeSpan RulesCacheDuration = TimeSpan.FromHours(24);
 
     public IReadOnlyList<VenueInfo>      Venues       => _venues;
     public IReadOnlyCollection<string>   KnownServers => _knownServers;
     public bool                          IsLoaded     => _venues.Count > 0;
     public DateTime                      LastUpdated  => _lastFetch;
 
-    public VenueDirectoryService(RolladeckClient client)
+    // Exposed for PartyFinderParser — backed by persisted config so they survive restarts
+    public IReadOnlyDictionary<string, string> ServerAbbreviations     => _config.CachedServerAbbreviations;
+    public IReadOnlyDictionary<string, string> DatacenterAbbreviations => _config.CachedDatacenterAbbreviations;
+    public IReadOnlyDictionary<string, string> DistrictAbbreviations   => _config.CachedDistrictAbbreviations;
+
+    public VenueDirectoryService(RolladeckClient client, Configuration config)
     {
         _client = client;
+        _config = config;
     }
 
     public async Task RefreshAsync()
     {
-        if (DateTime.UtcNow - _lastFetch < CacheDuration)
+        await RefreshParsingRulesAsync().ConfigureAwait(false);
+
+        if (DateTime.UtcNow - _lastFetch < VenueCacheDuration)
             return;
 
         var response = await _client.GetVenuesAsync().ConfigureAwait(false);
@@ -49,6 +60,28 @@ public class VenueDirectoryService : IDisposable
         Plugin.Log.Information(
             "[VenueDirectory] Loaded {Count} venues, {Servers} unique servers",
             _venues.Count, _knownServers.Count);
+    }
+
+    private async Task RefreshParsingRulesAsync()
+    {
+        if (DateTime.UtcNow - _config.ParsingRulesLastFetched < RulesCacheDuration)
+            return;
+
+        var rules = await _client.GetParsingRulesAsync().ConfigureAwait(false);
+        if (rules == null)
+            return;
+
+        _config.CachedServerAbbreviations     = rules.ServerAbbreviations;
+        _config.CachedDatacenterAbbreviations = rules.DatacenterAbbreviations;
+        _config.CachedDistrictAbbreviations   = rules.DistrictAbbreviations;
+        _config.CachedCityStateAbbreviations  = rules.CityStateAbbreviations;
+        _config.CachedZoneAbbreviations       = rules.ZoneAbbreviations;
+        _config.ParsingRulesLastFetched       = DateTime.UtcNow;
+        _config.Save();
+
+        Plugin.Log.Information(
+            "[VenueDirectory] Refreshed parsing rules — servers:{S} datacenters:{D} districts:{Di}",
+            rules.ServerAbbreviations.Count, rules.DatacenterAbbreviations.Count, rules.DistrictAbbreviations.Count);
     }
 
     /// <summary>

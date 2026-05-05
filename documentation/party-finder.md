@@ -67,3 +67,65 @@ ImGui.SetNextWindowSize(new Vector2(_lastWindowWidth, pfHeight));
 | `Plugin.cs` | `OnFrameworkUpdate` — rising-edge detection, `IsOpen = true` |
 | `UI/MainWindow.cs` | `PreDraw` — position/size lock, flag management, close-on-PF-close logic |
 | `UI/ConfigWindow.cs` | "Party Finder" section in General tab |
+
+---
+
+## Address Parsing
+
+When a PF listing is received, XIV Rolladeck attempts to parse a housing venue address out of the description text. Listings that yield a valid address appear in the plugin's Party Finder tab; those that also match a known Rolladeck venue are highlighted with venue info.
+
+### Pipeline
+
+```
+IPartyFinderGui.ReceiveListing
+  └── PartyFinderMonitor.OnReceiveListing()
+        ├── PartyFinderParser.TryParse(description, knownServers,
+        │       externalServerAbbreviations, externalDistrictAbbreviations)
+        │       → ParsedPFAddress { Server, District, Ward, Plot, Datacenter }
+        └── VenueDirectoryService.TryMatch(address)
+              → VenueInfo? (null if unrecognised venue)
+```
+
+After `VenueDirectoryService.RefreshAsync()` completes (plugin startup), `PartyFinderMonitor.Reprocess()` re-parses every cached listing from its raw description so listings received before the rules HTTP response arrived get a second pass with the loaded abbreviations.
+
+### What TryParse Does
+
+1. **Apartment filter** — descriptions containing `APT` (case-insensitive) are dropped immediately.
+2. **Ward + Plot** — two regex passes in order:
+   - Compact: `[Ww](\d{1,2})\s*[Pp](\d{1,3})` — matches `W8P32`, `w8 p32`, `W8-P32`, etc.
+   - Prose: `\bWard\s+(\d{1,2})\s+Plot\s+(\d{1,3})\b` — matches `Ward 8 Plot 32`
+   - If neither matches, the listing is dropped (no address).
+3. **District** — scanned against Firestore `district-abbreviations` first, then the hardcoded fallback table. Uses letter-only lookahead/lookbehind so hyphens and bullets act as separators.
+4. **Server** — three passes in order:
+   - Firestore `server-abbreviations` (e.g. `Levi` → `Leviathan`, `Cuchu` → `Cuchulainn`)
+   - Hardcoded abbreviations (e.g. `Sagi` → `Sagittarius`)
+   - Full server name scan against `knownServers` (derived from the venue directory)
+5. **Return condition** — `District + Ward + Plot` must all be present. Server is optional for detection but required for venue matching via `TryMatch`.
+
+### Hardcoded Abbreviation Fallbacks
+
+The following are baked into `PartyFinderParser.cs` as a last resort if Firestore rules haven't loaded yet:
+
+**Server:** `Sagi`, `Louis`, `Cerb`, `Twint`, `Behe`, `Gils`
+
+**District:** `LB` → Lavender Beds, `Gob` → Goblet, `Empy`/`EM` → Empyreum, `Shiro` → Shirogane, `Mist`, `Goblet`, `Shirogane`, `Empyreum`, `Lavender Beds`, `The Goblet`
+
+### Parsing Rules — Firestore Sync
+
+The full abbreviation tables live in Firestore (`parsing-rules/` collection) and are fetched via the `apiParsingRules` Cloud Function. The plugin caches all five rule sets in `Configuration` with a **24-hour TTL**:
+
+| Config field | Firestore doc | Used in parser |
+|---|---|---|
+| `CachedServerAbbreviations` | `server-abbreviations` | ✅ Yes |
+| `CachedDistrictAbbreviations` | `district-abbreviations` | ✅ Yes |
+| `CachedDatacenterAbbreviations` | `datacenter-abbreviations` | Stored, not yet used |
+| `CachedCityStateAbbreviations` | `city-state-abbreviations` | Stored, not yet used |
+| `CachedZoneAbbreviations` | `zone-abbreviations` | Stored, not yet used |
+
+The fetch runs once at plugin startup via `VenueDirectoryService.RefreshAsync()`. If the rules are fresh (< 24h old per `ParsingRulesLastFetched`), the fetch is skipped entirely — at most one API call per day.
+
+### Known Limitations
+
+- **Unicode separators** — Some PF titles use non-ASCII separator characters (e.g. negative squared letters, special dashes) between address components. The parser operates on the raw `TextValue` string and does not normalise Unicode. Titles that use only ASCII separators (`-`, space, `•`) parse reliably.
+- **4-digit concat format** (`Gob-1330` → W13 P30) — not supported. The compact format `W#P#` or prose `Ward # Plot #` is required.
+- **Apartments** — filtered out by design; housing plots only.

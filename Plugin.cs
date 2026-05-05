@@ -77,7 +77,7 @@ public sealed class Plugin : IDalamudPlugin
         _refresh.OnDataUpdated += OnRefreshDataUpdated;
         Images = new ImageCacheService(PluginInterface, Textures, Log);
 
-        VenueDirectory     = new Systems.VenueDirectoryService(_client);
+        VenueDirectory     = new Systems.VenueDirectoryService(_client, Config);
         PartyFinderMonitor = new Systems.PartyFinderMonitor(PartyFinder, VenueDirectory);
 
         // Fetch venue directory in background; re-evaluate any listings received before it loaded

@@ -12,13 +12,14 @@ public class RolladeckClient : IDisposable
 {
     private readonly HttpClient _httpClient;
 
-    private const string BaseUrl      = "https://us-central1-xiv-rolladeck.cloudfunctions.net";
-    private const string LiveDJsUrl   = BaseUrl + "/apiLiveDjs";
-    private const string VenuesUrl    = BaseUrl + "/apiVenues";
-    private const string FavoritesUrl = BaseUrl + "/getPluginFavorites";
-    private const string SyncFavUrl   = BaseUrl + "/syncPluginFavorite";
-    private const string ExchangeUrl  = BaseUrl + "/exchangePluginLinkCode";
-    private const string UnlinkUrl    = BaseUrl + "/unlinkPluginByToken";
+    private const string BaseUrl         = "https://us-central1-xiv-rolladeck.cloudfunctions.net";
+    private const string LiveDJsUrl      = BaseUrl + "/apiLiveDjs";
+    private const string VenuesUrl       = BaseUrl + "/apiVenues";
+    private const string ParsingRulesUrl = BaseUrl + "/apiParsingRules";
+    private const string FavoritesUrl    = BaseUrl + "/getPluginFavorites";
+    private const string SyncFavUrl      = BaseUrl + "/syncPluginFavorite";
+    private const string ExchangeUrl     = BaseUrl + "/exchangePluginLinkCode";
+    private const string UnlinkUrl       = BaseUrl + "/unlinkPluginByToken";
 
     public RolladeckClient()
     {
@@ -169,6 +170,24 @@ public class RolladeckClient : IDisposable
         }
     }
 
+    // ── Parsing rules ─────────────────────────────────────────────────────
+
+    public async Task<ParsingRulesResponse?> GetParsingRulesAsync()
+    {
+        try
+        {
+            using var response = await _httpClient.GetAsync(ParsingRulesUrl).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            return JsonConvert.DeserializeObject<ParsingRulesResponse>(json);
+        }
+        catch (Exception ex)
+        {
+            Plugin.Log.Error("Failed to fetch parsing rules: {Message}", ex.Message);
+            return null;
+        }
+    }
+
     public void Dispose() => _httpClient.Dispose();
 }
 
@@ -184,4 +203,13 @@ public class PluginFavoritesResponse
 {
     [JsonProperty("djs")]    public List<FavoriteEntry> Djs    { get; set; } = new();
     [JsonProperty("venues")] public List<FavoriteEntry> Venues { get; set; } = new();
+}
+
+public class ParsingRulesResponse
+{
+    [JsonProperty("serverAbbreviations")]     public Dictionary<string, string> ServerAbbreviations     { get; set; } = new();
+    [JsonProperty("datacenterAbbreviations")] public Dictionary<string, string> DatacenterAbbreviations { get; set; } = new();
+    [JsonProperty("districtAbbreviations")]   public Dictionary<string, string> DistrictAbbreviations   { get; set; } = new();
+    [JsonProperty("cityStateAbbreviations")]  public Dictionary<string, string> CityStateAbbreviations  { get; set; } = new();
+    [JsonProperty("zoneAbbreviations")]       public Dictionary<string, string> ZoneAbbreviations       { get; set; } = new();
 }
