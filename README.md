@@ -105,7 +105,7 @@ Once linked, favorites sync automatically on every refresh. Use **Sync Now** to 
 ## Requirements
 
 - **Final Fantasy XIV** (obviously)
-- **Dalamud** API level 14 or higher
+- **Dalamud** API level 15 or higher
 - **[Lifestream](https://github.com/NightmareXIV/Lifestream)** *(optional)* — required for the "Go to Venue" teleport and address book features
 
 ---
