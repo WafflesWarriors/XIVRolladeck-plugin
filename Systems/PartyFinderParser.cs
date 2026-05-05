@@ -84,13 +84,21 @@ public static partial class PartyFinderParser
         ("EM",            "Empyreum"),
     ];
 
-    // WxPy / W x P y — does NOT match APT (apartment), handled by skip check below
-    [GeneratedRegex(@"[Ww](\d{1,2})\s*[Pp](\d{1,3})", RegexOptions.None)]
+    // WxPy / W x P y — separator between W# and P can be spaces, hyphens, slashes,
+    // or common FFXIV bullet characters (・ • ·). Space after [Pp] allowed for "p 24" style.
+    // Does NOT match APT (apartment), handled by skip check below.
+    [GeneratedRegex(@"[Ww](\d{1,2})[\s/\-・•·]*[Pp]\s*(\d{1,3})", RegexOptions.None)]
     private static partial Regex WardPlotCompact();
 
-    // "Ward X Plot Y" prose format
-    [GeneratedRegex(@"\bWard\s+(\d{1,2})\s+Plot\s+(\d{1,3})\b", RegexOptions.IgnoreCase)]
+    // "Ward X Plot Y" prose format — comma allowed between ward number and "Plot"
+    [GeneratedRegex(@"\bWard\s+(\d{1,2})[\s,]+Plot\s+(\d{1,3})\b", RegexOptions.IgnoreCase)]
     private static partial Regex WardPlotProse();
+
+    // Two adjacent 1-2 digit numbers separated only by non-alphanumeric characters.
+    // Used as a last-resort fallback when district is found but no W/P prefix is present
+    // (e.g. "GOB 11, 35" or "Goblet Ward 11, Plot 35" after prose fails).
+    [GeneratedRegex(@"(?<!\d)(\d{1,2})[^A-Za-z0-9]+(\d{1,2})(?!\d)")]
+    private static partial Regex TwoAdjacentNumbers();
 
     [GeneratedRegex(@"\bAPT\b", RegexOptions.IgnoreCase)]
     private static partial Regex HasApartment();
@@ -140,15 +148,20 @@ public static partial class PartyFinderParser
         result.Plot = plot;
 
         // --- District ---
+        // Track match end position so the bare-numbers fallback can search after it.
         // Try external (Firestore) abbreviations first, then hardcoded fallbacks.
+        int districtMatchEnd = -1;
+
         if (externalDistrictAbbreviations != null)
         {
             foreach (var (alias, canonical) in externalDistrictAbbreviations)
             {
                 var pattern = $@"(?<![A-Za-z]){Regex.Escape(alias)}(?![A-Za-z])";
-                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                var dm = Regex.Match(description, pattern, RegexOptions.IgnoreCase);
+                if (dm.Success)
                 {
                     result.District = canonical;
+                    districtMatchEnd = dm.Index + dm.Length;
                     break;
                 }
             }
@@ -159,9 +172,29 @@ public static partial class PartyFinderParser
             foreach (var (alias, canonical) in DistrictMap)
             {
                 var pattern = $@"(?<![A-Za-z]){Regex.Escape(alias)}(?![A-Za-z])";
-                if (Regex.IsMatch(description, pattern, RegexOptions.IgnoreCase))
+                var dm = Regex.Match(description, pattern, RegexOptions.IgnoreCase);
+                if (dm.Success)
                 {
                     result.District = canonical;
+                    districtMatchEnd = dm.Index + dm.Length;
+                    break;
+                }
+            }
+        }
+
+        // --- Ward + Plot fallback: bare numbers after district (e.g. "GOB 11, 35") ---
+        // Only fires when district was found but the standard W#P# regexes didn't match.
+        if (result.District != null && (!result.Ward.HasValue || !result.Plot.HasValue) && districtMatchEnd >= 0)
+        {
+            var afterDistrict = description.Substring(districtMatchEnd);
+            foreach (Match tm in TwoAdjacentNumbers().Matches(afterDistrict))
+            {
+                if (!int.TryParse(tm.Groups[1].Value, out var tw) ||
+                    !int.TryParse(tm.Groups[2].Value, out var tp)) continue;
+                if (tw >= 1 && tw <= 30 && tp >= 1 && tp <= 60)
+                {
+                    result.Ward = tw;
+                    result.Plot = tp;
                     break;
                 }
             }

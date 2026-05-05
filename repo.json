@@ -5,7 +5,7 @@
     "Punchline": "Live FFXIV DJ and venue tracker",
     "Description": "Track live DJs and venues across Eorzea with real-time updates from XIV Rolladeck.",
     "InternalName": "XIVRolladeck",
-    "AssemblyVersion": "1.4.1.0",
+    "AssemblyVersion": "1.4.2.0",
     "RepoUrl": "https://github.com/XIVRolladeck/XIVRolladeckPlugin",
     "ApplicableVersion": "any",
     "DalamudApiLevel": 15,

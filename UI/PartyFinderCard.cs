@@ -4,7 +4,9 @@ using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Textures;
 using Dalamud.Plugin.Services;
 using System;
+using System.Collections.Generic;
 using System.Numerics;
+using System.Text.RegularExpressions;
 using XIVRolladeck.IPC;
 using XIVRolladeck.Systems;
 using XIVRolladeck.Types;
@@ -16,6 +18,10 @@ public class PartyFinderCard : BaseCard
     private readonly IPCLifestream      _lifestream;
     private readonly INotificationManager _notifications;
     private readonly ImageCacheService  _images;
+    private readonly HashSet<ulong>     _expanded = new();
+
+    private static readonly Regex UrlRegex = new(
+        @"https?://[^\s]+|[\w-]+\.(?:carrd\.co|com)[\w./-]*", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     private static readonly Vector4 ColMatched   = new(0.5f, 1.0f, 0.6f, 1f);  // green
     private static readonly Vector4 ColUnmatched = new(0.7f, 0.7f, 0.7f, 0.7f); // muted
@@ -122,11 +128,65 @@ public class PartyFinderCard : BaseCard
         if (address?.IsComplete == true)
             ImGui.TextDisabled($"Address: {address.District}, Ward {address.Ward}, Plot {address.Plot}");
 
-        // PF description snippet (truncated)
+        // PF description — expandable, clickable URL extracted below
         if (!string.IsNullOrWhiteSpace(listing.Description))
         {
-            var snippet = TruncateWithEllipsis(listing.Description, ImGui.GetContentRegionAvail().X - CardPadLeft);
-            ImGui.TextDisabled(snippet);
+            float availWidth    = ImGui.GetContentRegionAvail().X;
+            bool  wouldTruncate = ImGui.CalcTextSize(listing.Description).X > availWidth;
+            bool  isExpanded    = _expanded.Contains(listing.ListingId);
+
+            if (wouldTruncate)
+            {
+                ImGui.PushFont(UiBuilder.IconFont);
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.55f, 0.55f, 0.55f, 1f));
+                ImGui.TextUnformatted((isExpanded ? FontAwesomeIcon.ChevronUp : FontAwesomeIcon.ChevronDown).ToIconString());
+                ImGui.PopStyleColor();
+                ImGui.PopFont();
+                if (ImGui.IsItemClicked())
+                {
+                    if (isExpanded) _expanded.Remove(listing.ListingId);
+                    else            _expanded.Add(listing.ListingId);
+                    isExpanded = !isExpanded;
+                }
+                if (ImGui.IsItemHovered()) ImGui.SetTooltip(isExpanded ? "Collapse" : "Show full description");
+                ImGui.SameLine(0, 4f);
+            }
+
+            if (isExpanded)
+            {
+                ImGui.PushTextWrapPos(0f);
+                ImGui.TextDisabled(listing.Description);
+                ImGui.PopTextWrapPos();
+            }
+            else if (wouldTruncate)
+                ImGui.TextDisabled(TruncateWithEllipsis(listing.Description, ImGui.GetContentRegionAvail().X));
+            else
+                ImGui.TextDisabled(listing.Description);
+
+            var urlMatch = UrlRegex.Match(listing.Description);
+            if (urlMatch.Success)
+            {
+                string url = urlMatch.Value.TrimEnd('.', ',', ')', ']');
+                if (!url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    url = "https://" + url;
+                ImGui.PushFont(UiBuilder.IconFont);
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.75f, 1f, 1f));
+                ImGui.TextUnformatted(FontAwesomeIcon.ExternalLinkAlt.ToIconString());
+                ImGui.PopStyleColor();
+                ImGui.PopFont();
+                ImGui.SameLine(0, 4f);
+                string displayUrl = url.Length > 45 ? url[..42] + "..." : url;
+                ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.75f, 1f, 1f));
+                ImGui.TextUnformatted(displayUrl);
+                ImGui.PopStyleColor();
+                if (ImGui.IsItemHovered())
+                {
+                    ImGui.SetTooltip($"Open: {url}");
+                    ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+                }
+                if (ImGui.IsItemClicked())
+                    Dalamud.Utility.Util.OpenLink(url);
+            }
         }
 
         // ── Action bar ──────────────────────────────────────────────────────
