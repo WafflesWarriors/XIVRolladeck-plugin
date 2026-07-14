@@ -27,6 +27,63 @@ public class MainWindow : Window, IDisposable
     private bool  _wasPfVisible     = false;
     private bool  _resetSizePending = false;
 
+    // Actual rendered widths of right-aligned button blocks, measured after drawing
+    // and reused as the anchor next frame. Estimates from CalcTextSize drift from the
+    // true rendered width at non-100% UI scales; GetItemRectSize is always exact.
+    private float _headerIconsW = 0f;
+    private readonly System.Collections.Generic.Dictionary<string, float> _rightBlockWidths = new();
+
+    // Debounce search filtering so typing doesn't refilter + notify on every keystroke.
+    private DateTime? _searchReprocessAt;
+
+    // Add-favorite inputs on the Saved tabs.
+    private string _addDjName      = "";
+    private string _addVenueSearch = "";
+
+    // PF venue listings (with open-venue suppression) recomputed at most every 500ms
+    // instead of every frame.
+    private System.Collections.Generic.List<EnrichedPFListing> _pfListingsCache = new();
+    private DateTime _pfListingsNextRefresh = DateTime.MinValue;
+
+    /// <summary>
+    /// Per-tab derived-list cache. Draw() runs every frame, but the underlying data
+    /// only changes when the data/favorites versions bump, the sort mode changes, or
+    /// (for proximity sort) the player moves — so recompute only then.
+    /// </summary>
+    private sealed class CachedList<T>
+    {
+        private int _dataV = -1, _favV = -1;
+        private DjSortMode _mode;
+        private PlayerLocation? _loc;
+        private System.Collections.Generic.List<T> _list = new();
+
+        public System.Collections.Generic.List<T> Get(int dataV, int favV, DjSortMode mode, PlayerLocation? loc,
+            Func<System.Collections.Generic.List<T>> compute)
+        {
+            if (_dataV != dataV || _favV != favV || _mode != mode || !Equals(_loc, loc))
+            {
+                _list  = compute();
+                _dataV = dataV;
+                _favV  = favV;
+                _mode  = mode;
+                _loc   = loc;
+            }
+            return _list;
+        }
+    }
+
+    private readonly CachedList<LiveDJ> _sortedDjs                = new();
+    private readonly CachedList<Venue>  _sortedVenues             = new();
+    private readonly CachedList<LiveDJ> _sortedSavedLiveDjs       = new();
+    private readonly CachedList<LiveDJ> _sortedSavedOfflineDjs    = new();
+    private readonly CachedList<Venue>  _sortedSavedLiveVenues    = new();
+    private readonly CachedList<Venue>  _sortedSavedOfflineVenues = new();
+
+    // Location only invalidates proximity sorts; other modes pass null so movement
+    // doesn't churn their caches.
+    private static PlayerLocation? LocFor(DjSortMode mode) =>
+        mode == DjSortMode.Proximity ? Plugin.HousingDetector?.CurrentPlayerLocation : null;
+
     public void RequestSizeReset()
     {
         Size = DefaultWindowSize;
@@ -98,7 +155,7 @@ public class MainWindow : Window, IDisposable
 
         if (pfVisible)
         {
-            const float gap = 4f;
+            float gap = 4f.Scaled();
 
             float pfHeight = 0f;
             var atkUnit = (AtkUnitBase*)(nint)addon;
@@ -136,6 +193,14 @@ public class MainWindow : Window, IDisposable
         }
 
         _lastWindowWidth = ImGui.GetWindowSize().X;
+
+        // Apply a debounced search-term change once typing has paused.
+        if (_searchReprocessAt.HasValue && DateTime.UtcNow >= _searchReprocessAt.Value)
+        {
+            _searchReprocessAt = null;
+            _refresh.ReprocessCurrentData();
+        }
+
         DrawHeader();
         ImGui.Separator();
         DrawContent();
@@ -146,14 +211,23 @@ public class MainWindow : Window, IDisposable
 
     private void DrawHeader()
     {
-        const float iconAreaWidth    = 70f;
-        const float spacing          = 6f;
-        const float clearButtonWidth = 22f;
-        const float addrBookWidth    = 30f;
-        const float rightPad         = 3f;
+        var style = ImGui.GetStyle();
+        float spacing          = 6f.Scaled();
+        float rightPad         = 3f.Scaled();
+        float clearButtonWidth = ImGui.GetFrameHeight();
+
+        // Estimate for the first frame only; afterwards _headerIconsW holds the
+        // actual rendered width of the sync + address book block from last frame,
+        // which is exact at any UI scale.
+        ImGui.PushFont(UiBuilder.IconFont);
+        float estIconsW = ImGui.CalcTextSize(FontAwesomeIcon.Sync.ToIconString()).X
+                        + ImGui.CalcTextSize(FontAwesomeIcon.AddressBook.ToIconString()).X
+                        + style.FramePadding.X * 4f + spacing;
+        ImGui.PopFont();
+        float iconsW = _headerIconsW > 0f ? _headerIconsW : estIconsW;
 
         float logoSize = ImGui.GetTextLineHeight() * 1.15f
-                       + ImGui.GetStyle().ItemSpacing.Y
+                       + style.ItemSpacing.Y
                        + ImGui.GetFrameHeight();
 
         // ── Logo ────────────────────────────────────────────────────────────
@@ -169,7 +243,7 @@ public class MainWindow : Window, IDisposable
                 drawList.AddImageRounded(
                     wrap.Handle, pos, new Vector2(pos.X + logoSize, pos.Y + logoSize),
                     new Vector2(0, 0), new Vector2(1, 1),
-                    ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), 4f);
+                    ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), 4f.Scaled());
             }
         }
         var logoScreenPos = ImGui.GetCursorScreenPos();
@@ -178,11 +252,11 @@ public class MainWindow : Window, IDisposable
         if (ImGui.InvisibleButton("##logolink", new Vector2(logoSize, logoSize)))
             Dalamud.Utility.Util.OpenLink("https://xivrolladeck.com");
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open xivrolladeck.com");
-        ImGui.SameLine(0, 8f);
+        ImGui.SameLine(0, 8f.Scaled());
 
         float contentRight   = ImGui.GetContentRegionMax().X;
         float groupStartX    = ImGui.GetCursorPosX();
-        float buttonAnchorX  = contentRight - iconAreaWidth - spacing - addrBookWidth - rightPad;
+        float buttonAnchorX  = contentRight - iconsW - rightPad;
         float searchBarWidth = buttonAnchorX - groupStartX - clearButtonWidth - (spacing * 2);
 
         // ── Right group: Title row (line 1) + Search row (line 2) ───────────
@@ -207,25 +281,26 @@ public class MainWindow : Window, IDisposable
         if (ImGui.InputText("##SearchBar", ref search, 100))
         {
             _config.SearchTerm = search;
-            _refresh.ReprocessCurrentData();
+            _searchReprocessAt = DateTime.UtcNow.AddMilliseconds(250);
         }
 
         if (string.IsNullOrEmpty(search) && !ImGui.IsItemActive())
         {
             var pos = ImGui.GetItemRectMin();
-            ImGui.SetCursorScreenPos(new Vector2(pos.X + 4, pos.Y + 2));
+            ImGui.SetCursorScreenPos(new Vector2(pos.X + style.FramePadding.X, pos.Y + style.FramePadding.Y));
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 1f, 1f, 0.35f));
             ImGui.TextUnformatted("Search DJs, Venues or Events…");
             ImGui.PopStyleColor();
         }
 
-        ImGui.SameLine(0, 2f);
+        ImGui.SameLine(0, 2f.Scaled());
 
         if (!string.IsNullOrEmpty(_config.SearchTerm))
         {
             if (ImGui.Button("X", new Vector2(clearButtonWidth, 0)))
             {
                 _config.SearchTerm = "";
+                _searchReprocessAt = null;
                 _refresh.ReprocessCurrentData();
             }
         }
@@ -234,7 +309,12 @@ public class MainWindow : Window, IDisposable
             ImGui.Dummy(new Vector2(clearButtonWidth, 0));
         }
 
-        ImGui.SameLine(buttonAnchorX);
+        // SetCursorPosX (not SameLine's absolute offset) — SameLine offsets are
+        // shifted by the enclosing group's origin, which grows with UI scale.
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(buttonAnchorX);
+
+        ImGui.BeginGroup();
 
         ImGui.PushFont(UiBuilder.IconFont);
         if (ImGui.Button($"{FontAwesomeIcon.Sync.ToIconString()}##refresh"))
@@ -254,6 +334,9 @@ public class MainWindow : Window, IDisposable
         if (!lifestreamAvail) ImGui.EndDisabled();
         if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
             ImGui.SetTooltip(lifestreamAvail ? "Open Address Book" : "Requires Lifestream plugin");
+
+        ImGui.EndGroup();
+        _headerIconsW = ImGui.GetItemRectSize().X; // actual width → exact anchor next frame
 
         ImGui.EndGroup();
     }
@@ -294,14 +377,20 @@ public class MainWindow : Window, IDisposable
 
             // Suppress PF listings for venues already confirmed open in Open Venues —
             // those get a [PF] badge on their Open Venues card instead.
-            var liveAddrs = _refresh.CurrentVenues
-                .Where(v => v.Dj?.District != null && v.Dj.Ward.HasValue && v.Dj.Plot.HasValue)
-                .Select(v => (v.Dj!.District!.ToLowerInvariant(), v.Dj.Ward, v.Dj.Plot))
-                .ToHashSet();
-            var pfListings = Plugin.PartyFinderMonitor.VenueListings
-                .Where(l => !liveAddrs.Contains(
-                    (l.Address?.District?.ToLowerInvariant() ?? "", l.Address?.Ward, l.Address?.Plot)))
-                .ToList();
+            // Recomputed on a short interval rather than every frame.
+            if (DateTime.UtcNow >= _pfListingsNextRefresh)
+            {
+                _pfListingsNextRefresh = DateTime.UtcNow.AddMilliseconds(500);
+                var liveAddrs = _refresh.CurrentVenues
+                    .Where(v => v.Dj?.District != null && v.Dj.Ward.HasValue && v.Dj.Plot.HasValue)
+                    .Select(v => (v.Dj!.District!.ToLowerInvariant(), v.Dj.Ward, v.Dj.Plot))
+                    .ToHashSet();
+                _pfListingsCache = Plugin.PartyFinderMonitor.VenueListings
+                    .Where(l => !liveAddrs.Contains(
+                        (l.Address?.District?.ToLowerInvariant() ?? "", l.Address?.Ward, l.Address?.Plot)))
+                    .ToList();
+            }
+            var pfListings = _pfListingsCache;
             string pfLabel = pfListings.Count > 0
                 ? $"Party Finder ({pfListings.Count})##pfinder"
                 : "Party Finder##pfinder";
@@ -338,17 +427,30 @@ public class MainWindow : Window, IDisposable
         ref DjSortMode sortMode, Action onSortChanged)
     {
         var contentRight = ImGui.GetContentRegionMax().X;
+        var style        = ImGui.GetStyle();
 
-        const float btnSpacing = 4f;
-        const float iconBtnW   = 24f;
+        float btnSpacing = 4f.Scaled();
+
+        bool isCompact  = _config.CardViewMode == ViewMode.Compact;
+        var  toggleIcon = isCompact ? FontAwesomeIcon.Th : FontAwesomeIcon.List;
 
         bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
         string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
                          : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
                          : "All DCs";
-        float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
 
-        float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
+        // First-frame estimate only; afterwards use the actual rendered block width
+        // measured below, which is exact at any UI scale.
+        ImGui.PushFont(UiBuilder.IconFont);
+        float estBlockW = ImGui.CalcTextSize(toggleIcon.ToIconString()).X
+                        + ImGui.CalcTextSize(FontAwesomeIcon.Filter.ToIconString()).X
+                        + style.FramePadding.X * 4f + btnSpacing * 2f;
+        ImGui.PopFont();
+        estBlockW += ImGui.CalcTextSize(dcLabel).X + style.FramePadding.X * 2f;
+
+        float rightBlockW = _rightBlockWidths.TryGetValue(sortPopupId, out var storedW) && storedW > 0f
+            ? storedW
+            : estBlockW;
 
         // ── Title ───────────────────────────────────────────────────────────
         ImGui.SetWindowFontScale(1.25f);
@@ -358,52 +460,16 @@ public class MainWindow : Window, IDisposable
         // ── DC filter button ─────────────────────────────────────────────────
         ImGui.SameLine();
         ImGui.SetCursorPosX(contentRight - rightBlockW);
+        ImGui.BeginGroup();
         if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
         if (ImGui.Button($"{dcLabel}##dchdr_{sortPopupId}")) ImGui.OpenPopup($"QuickDC_{sortPopupId}");
         if (hasDcFilter) ImGui.PopStyleColor();
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
 
-        if (ImGui.BeginPopup($"QuickDC_{sortPopupId}"))
-        {
-            if (ImGui.Selectable("All DCs", !hasDcFilter))
-            {
-                _config.SelectedRegion     = "";
-                _config.SelectedDataCenter = "";
-                _config.SelectedWorld      = "";
-                _plugin.SaveConfig();
-                _refresh.ReprocessCurrentData();
-            }
-            ImGui.Separator();
-            foreach (var (region, dcs) in RegionData.Regions)
-            {
-                ImGui.TextDisabled(region);
-                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
-                {
-                    _config.SelectedRegion     = region;
-                    _config.SelectedDataCenter = "";
-                    _config.SelectedWorld      = "";
-                    _plugin.SaveConfig();
-                    _refresh.ReprocessCurrentData();
-                }
-                foreach (var dc in dcs.Keys)
-                {
-                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
-                    {
-                        _config.SelectedRegion     = "";
-                        _config.SelectedDataCenter = dc;
-                        _config.SelectedWorld      = "";
-                        _plugin.SaveConfig();
-                        _refresh.ReprocessCurrentData();
-                    }
-                }
-            }
-            ImGui.EndPopup();
-        }
+        DrawDcFilterPopup($"QuickDC_{sortPopupId}");
 
         // ── Card/Compact toggle ──────────────────────────────────────────────
         ImGui.SameLine(0, btnSpacing);
-        bool isCompact = _config.CardViewMode == ViewMode.Compact;
-        var toggleIcon = isCompact ? FontAwesomeIcon.Th : FontAwesomeIcon.List;
         if (isCompact) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
         ImGui.PushFont(UiBuilder.IconFont);
         if (ImGui.Button($"{toggleIcon.ToIconString()}##viewtoggle_{sortPopupId}"))
@@ -438,6 +504,9 @@ public class MainWindow : Window, IDisposable
             ImGui.EndPopup();
         }
 
+        ImGui.EndGroup();
+        _rightBlockWidths[sortPopupId] = ImGui.GetItemRectSize().X; // actual width → exact anchor next frame
+
         ImGui.Spacing();
     }
 
@@ -457,10 +526,10 @@ public class MainWindow : Window, IDisposable
             return;
         }
 
-        var sorted = ApplySort(djs, _djSortMode);
+        var sorted = _sortedDjs.Get(_refresh.DataVersion, _favorites.Version, _djSortMode, LocFor(_djSortMode),
+            () => ApplySort(_refresh.CurrentDJs, _djSortMode));
 
-        _djCard.SetChildContext("DJListRegion");
-        ImGui.BeginChild("DJListRegion", new Vector2(0, -5), true);
+        ImGui.BeginChild("DJListRegion", new Vector2(0, -5f.Scaled()), true);
         foreach (var dj in sorted)
             _djCard.Draw(dj, _config.CardViewMode);
         ImGui.EndChild();
@@ -482,10 +551,10 @@ public class MainWindow : Window, IDisposable
             return;
         }
 
-        var sorted = ApplyVenueSort(venues, _venueSortMode);
+        var sorted = _sortedVenues.Get(_refresh.DataVersion, _favorites.Version, _venueSortMode, LocFor(_venueSortMode),
+            () => ApplyVenueSort(_refresh.CurrentVenues, _venueSortMode));
 
-        _venueCard.SetChildContext("VenueListRegion");
-        ImGui.BeginChild("VenueListRegion", new Vector2(0, -5), true);
+        ImGui.BeginChild("VenueListRegion", new Vector2(0, -5f.Scaled()), true);
         foreach (var venue in sorted)
             _venueCard.Draw(venue, _config.CardViewMode);
         ImGui.EndChild();
@@ -498,13 +567,16 @@ public class MainWindow : Window, IDisposable
         // Simple header: title + DC filter. Events don't sort by viewer count so we use a
         // minimal header rather than the full DrawTabHeader (no sort popup needed).
         var contentRight = ImGui.GetContentRegionMax().X;
-        const float btnSpacing = 4f;
+        float btnSpacing = 4f.Scaled();
 
         bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
         string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
                          : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
                          : "All DCs";
-        float dcBtnW = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + btnSpacing;
+        float estDcBtnW = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + btnSpacing;
+        float dcBtnW    = _rightBlockWidths.TryGetValue("EventsDc", out var storedDcW) && storedDcW > 0f
+            ? storedDcW
+            : estDcBtnW;
 
         ImGui.SetWindowFontScale(1.25f);
         ImGui.TextColored(new Vector4(0.85f, 0.75f, 1f, 1f), $"Events — {events.Count}");
@@ -515,44 +587,10 @@ public class MainWindow : Window, IDisposable
         if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
         if (ImGui.Button($"{dcLabel}##dchdr_events")) ImGui.OpenPopup("QuickDC_events");
         if (hasDcFilter) ImGui.PopStyleColor();
+        _rightBlockWidths["EventsDc"] = ImGui.GetItemRectSize().X + btnSpacing; // actual width → exact anchor next frame
         if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
 
-        if (ImGui.BeginPopup("QuickDC_events"))
-        {
-            if (ImGui.Selectable("All DCs", !hasDcFilter))
-            {
-                _config.SelectedRegion     = "";
-                _config.SelectedDataCenter = "";
-                _config.SelectedWorld      = "";
-                _plugin.SaveConfig();
-                _refresh.ReprocessCurrentData();
-            }
-            ImGui.Separator();
-            foreach (var (region, dcs) in RegionData.Regions)
-            {
-                ImGui.TextDisabled(region);
-                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
-                {
-                    _config.SelectedRegion     = region;
-                    _config.SelectedDataCenter = "";
-                    _config.SelectedWorld      = "";
-                    _plugin.SaveConfig();
-                    _refresh.ReprocessCurrentData();
-                }
-                foreach (var dc in dcs.Keys)
-                {
-                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
-                    {
-                        _config.SelectedRegion     = "";
-                        _config.SelectedDataCenter = dc;
-                        _config.SelectedWorld      = "";
-                        _plugin.SaveConfig();
-                        _refresh.ReprocessCurrentData();
-                    }
-                }
-            }
-            ImGui.EndPopup();
-        }
+        DrawDcFilterPopup("QuickDC_events");
 
         ImGui.Spacing();
 
@@ -604,8 +642,7 @@ public class MainWindow : Window, IDisposable
         var nowEvents   = sorted.Where(e => e.IsActiveNow).ToList();
         var laterEvents = sorted.Where(e => !e.IsActiveNow).ToList();
 
-        _eventCard.SetChildContext("EventListRegion");
-        ImGui.BeginChild("EventListRegion", new Vector2(0, -5), true);
+        ImGui.BeginChild("EventListRegion", new Vector2(0, -5f.Scaled()), true);
 
         if (nowEvents.Count > 0)
         {
@@ -651,7 +688,7 @@ public class MainWindow : Window, IDisposable
 
         if (matched > 0 || unmatched > 0)
         {
-            ImGui.SameLine(0, 12f);
+            ImGui.SameLine(0, 12f.Scaled());
             if (matched > 0)
             {
                 ImGui.PushFont(UiBuilder.IconFont);
@@ -659,12 +696,12 @@ public class MainWindow : Window, IDisposable
                 ImGui.TextUnformatted(FontAwesomeIcon.CheckCircle.ToIconString());
                 ImGui.PopStyleColor();
                 ImGui.PopFont();
-                ImGui.SameLine(0, 3f);
+                ImGui.SameLine(0, 3f.Scaled());
                 ImGui.TextDisabled($"{matched} matched");
             }
             if (unmatched > 0)
             {
-                if (matched > 0) ImGui.SameLine(0, 10f);
+                if (matched > 0) ImGui.SameLine(0, 10f.Scaled());
                 ImGui.TextDisabled($"{unmatched} unknown");
             }
         }
@@ -683,7 +720,6 @@ public class MainWindow : Window, IDisposable
         var openNow   = listings.Where(l => l.IsOpenNow).ToList();
         var uncertain = listings.Where(l => !l.IsOpenNow).ToList();
 
-        _pfCard.SetChildContext("PFListings");
         ImGui.BeginChild("PFListings", new Vector2(0, 0), false);
 
         int i = 0;
@@ -695,7 +731,7 @@ public class MainWindow : Window, IDisposable
             ImGui.TextUnformatted(FontAwesomeIcon.DoorOpen.ToIconString());
             ImGui.PopStyleColor();
             ImGui.PopFont();
-            ImGui.SameLine(0, 5f);
+            ImGui.SameLine(0, 5f.Scaled());
             ImGui.TextColored(new Vector4(0.9f, 1f, 0.85f, 1f), $"Likely Open Now — {openNow.Count}");
             ImGui.Spacing();
 
@@ -726,7 +762,7 @@ public class MainWindow : Window, IDisposable
             ImGui.TextUnformatted(FontAwesomeIcon.Clock.ToIconString());
             ImGui.PopStyleColor();
             ImGui.PopFont();
-            ImGui.SameLine(0, 5f);
+            ImGui.SameLine(0, 5f.Scaled());
             ImGui.TextColored(new Vector4(0.75f, 0.55f, 1f, 0.9f), $"Upcoming / Unconfirmed — {uncertain.Count}");
             ImGui.Spacing();
 
@@ -747,27 +783,36 @@ public class MainWindow : Window, IDisposable
 
     private void DrawSavedDjsTab()
     {
-        var liveDjs     = _favorites.GetTrackedLiveDjs(_refresh.CurrentDJs);
-        var allTracked  = _favorites.SavedDjCache.Values.ToList();
-        var liveKeys    = liveDjs.Select(dj => _favorites.GetDjKey(dj)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var offlineDjs  = allTracked.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))).ToList();
+        // Unfiltered live list — a saved DJ streaming on a filtered-out DC is still live.
+        var sortedLive = _sortedSavedLiveDjs.Get(
+            _refresh.DataVersion, _favorites.Version, _savedDjSortMode, LocFor(_savedDjSortMode),
+            () => ApplySort(_favorites.GetTrackedLiveDjs(_refresh.AllDJs), _savedDjSortMode));
 
-        DrawTabHeader("Saved Live DJs", liveDjs.Count, "SavedDjSortPopup", ref _savedDjSortMode, () =>
+        var sortedOffline = _sortedSavedOfflineDjs.Get(
+            _refresh.DataVersion, _favorites.Version, _savedDjSortMode, LocFor(_savedDjSortMode),
+            () =>
+            {
+                var liveKeys = _favorites.GetTrackedLiveDjs(_refresh.AllDJs)
+                    .Select(dj => _favorites.GetDjKey(dj))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return ApplySort(
+                    _favorites.SavedDjCache.Values.Where(t => !liveKeys.Contains(_favorites.GetDjKey(t))),
+                    _savedDjSortMode);
+            });
+
+        DrawTabHeader("Saved Live DJs", sortedLive.Count, "SavedDjSortPopup", ref _savedDjSortMode, () =>
         {
             _config.DefaultSavedDjSortMode = _savedDjSortMode;
             _plugin.SaveConfig();
         });
 
-        const float offlineChildH  = 420f;
-        const float offlineReserve = 475f;
+        // Live section gets a proportional share of the tab; offline fills the rest.
+        // Proportional (not fixed pixels) so the split holds at any window size and UI scale.
+        float liveSectionH = ImGui.GetContentRegionAvail().Y * 0.35f;
 
-        var sortedLive    = ApplySort(liveDjs, _savedDjSortMode);
-        var sortedOffline = ApplySort(offlineDjs, _savedDjSortMode);
-
-        if (liveDjs.Count > 0)
+        if (sortedLive.Count > 0)
         {
-            _djCard.SetChildContext("SavedDJListRegion");
-            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, -offlineReserve), true);
+            ImGui.BeginChild("SavedDJListRegion", new Vector2(0, liveSectionH), true);
             foreach (var dj in sortedLive)
                 _djCard.DrawTracked(dj, _config.CardViewMode, isOffline: false);
             ImGui.EndChild();
@@ -778,11 +823,11 @@ public class MainWindow : Window, IDisposable
             ImGui.Spacing();
         }
 
-        DrawSectionHeader($"Offline Saved DJs — {offlineDjs.Count}");
+        DrawSectionHeader($"Offline Saved DJs — {sortedOffline.Count}");
 
-        float offlineH = liveDjs.Count > 0 ? offlineChildH : 0f;
-        _djCard.SetChildContext("SavedDJOfflineListRegion");
-        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, offlineH), true);
+        DrawAddDjRow();
+
+        ImGui.BeginChild("SavedDJOfflineListRegion", new Vector2(0, -5f.Scaled()), true);
         foreach (var dj in sortedOffline)
             _djCard.DrawTracked(dj, _config.CardViewMode, isOffline: true);
         ImGui.EndChild();
@@ -790,27 +835,36 @@ public class MainWindow : Window, IDisposable
 
     private void DrawSavedVenuesTab()
     {
-        var liveVenues    = _favorites.GetTrackedLiveVenues(_refresh.CurrentVenues);
-        var allTracked    = _favorites.SavedVenueCache.Values.ToList();
-        var liveKeys      = liveVenues.Select(v => _favorites.GetVenueKey(v)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var offlineVenues = allTracked.Where(t => !liveKeys.Contains(_favorites.GetVenueKey(t))).ToList();
+        // Unfiltered live list — a saved venue open on a filtered-out DC is still live.
+        var sortedLive = _sortedSavedLiveVenues.Get(
+            _refresh.DataVersion, _favorites.Version, _savedVenueSortMode, LocFor(_savedVenueSortMode),
+            () => ApplyVenueSort(_favorites.GetTrackedLiveVenues(_refresh.AllVenues), _savedVenueSortMode));
 
-        DrawTabHeader("Saved Live Venues", liveVenues.Count, "SavedVenueSortPopup", ref _savedVenueSortMode, () =>
+        var sortedOffline = _sortedSavedOfflineVenues.Get(
+            _refresh.DataVersion, _favorites.Version, _savedVenueSortMode, LocFor(_savedVenueSortMode),
+            () =>
+            {
+                var liveKeys = _favorites.GetTrackedLiveVenues(_refresh.AllVenues)
+                    .Select(v => _favorites.GetVenueKey(v))
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return ApplyVenueSort(
+                    _favorites.SavedVenueCache.Values.Where(t => !liveKeys.Contains(_favorites.GetVenueKey(t))),
+                    _savedVenueSortMode);
+            });
+
+        DrawTabHeader("Saved Live Venues", sortedLive.Count, "SavedVenueSortPopup", ref _savedVenueSortMode, () =>
         {
             _config.DefaultSavedVenueSortMode = _savedVenueSortMode;
             _plugin.SaveConfig();
         });
 
-        const float offlineChildH  = 420f;
-        const float offlineReserve = 475f;
+        // Live section gets a proportional share of the tab; offline fills the rest.
+        // Proportional (not fixed pixels) so the split holds at any window size and UI scale.
+        float liveSectionH = ImGui.GetContentRegionAvail().Y * 0.35f;
 
-        var sortedLive    = ApplyVenueSort(liveVenues, _savedVenueSortMode);
-        var sortedOffline = ApplyVenueSort(offlineVenues, _savedVenueSortMode);
-
-        if (liveVenues.Count > 0)
+        if (sortedLive.Count > 0)
         {
-            _venueCard.SetChildContext("SavedVenueListRegion");
-            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, -offlineReserve), true);
+            ImGui.BeginChild("SavedVenueListRegion", new Vector2(0, liveSectionH), true);
             foreach (var venue in sortedLive)
                 _venueCard.DrawTracked(venue, _config.CardViewMode, isOffline: false);
             ImGui.EndChild();
@@ -821,11 +875,11 @@ public class MainWindow : Window, IDisposable
             ImGui.Spacing();
         }
 
-        DrawSectionHeader($"Offline Saved Venues — {offlineVenues.Count}");
+        DrawSectionHeader($"Offline Saved Venues — {sortedOffline.Count}");
 
-        float offlineH = liveVenues.Count > 0 ? offlineChildH : 0f;
-        _venueCard.SetChildContext("SavedVenueOfflineListRegion");
-        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, offlineH), true);
+        DrawAddVenueRow();
+
+        ImGui.BeginChild("SavedVenueOfflineListRegion", new Vector2(0, -5f.Scaled()), true);
         foreach (var venue in sortedOffline)
             _venueCard.DrawTracked(venue, _config.CardViewMode, isOffline: true);
         ImGui.EndChild();
@@ -895,102 +949,130 @@ public class MainWindow : Window, IDisposable
     };
 
     /// <summary>
-    /// Draws only the right-aligned buttons (DC filter, view toggle, sort) with no title.
+    /// "Add DJ by name" input on the Saved DJs tab, so DJs can be favorited while
+    /// offline. Name-keyed (local); in linked mode it syncs once the DJ is seen live.
     /// </summary>
-    private void DrawTabButtons(string sortPopupId, ref DjSortMode sortMode, Action onSortChanged)
+    private void DrawAddDjRow()
     {
-        var contentRight = ImGui.GetContentRegionMax().X;
-        const float btnSpacing = 4f;
-        const float iconBtnW   = 24f;
+        ImGui.SetNextItemWidth(220f.Scaled());
+        bool submitted = ImGui.InputTextWithHint("##addDjByName", "Add DJ by name…", ref _addDjName, 64,
+            ImGuiInputTextFlags.EnterReturnsTrue);
+
+        ImGui.SameLine(0, 4f.Scaled());
+        ImGui.PushFont(UiBuilder.IconFont);
+        bool clicked = ImGui.Button($"{FontAwesomeIcon.Plus.ToIconString()}##addDjBtn");
+        ImGui.PopFont();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Track this DJ so you're notified when they go live.\nThe name must match their Rolladeck DJ name.");
+
+        if ((submitted || clicked) && !string.IsNullOrWhiteSpace(_addDjName))
+        {
+            var stub = new LiveDJ { DjName = _addDjName.Trim() };
+            if (!_favorites.IsTracked(stub))
+                _favorites.ToggleDj(stub);
+            _addDjName = "";
+        }
+        ImGui.Spacing();
+    }
+
+    /// <summary>
+    /// "Add venue" search on the Saved Venues tab — matches against the full venue
+    /// directory so venues can be favorited while closed.
+    /// </summary>
+    private void DrawAddVenueRow()
+    {
+        ImGui.SetNextItemWidth(220f.Scaled());
+        ImGui.InputTextWithHint("##addVenueSearch", "Add venue from directory…", ref _addVenueSearch, 64);
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Search the Rolladeck venue directory and click a result to save it.");
+
+        if (_addVenueSearch.Length < 2) { ImGui.Spacing(); return; }
+
+        var matches = Plugin.VenueDirectory.Venues
+            .Where(v => v.Name.Contains(_addVenueSearch, StringComparison.OrdinalIgnoreCase))
+            .Take(8)
+            .ToList();
+
+        if (matches.Count == 0)
+        {
+            ImGui.TextDisabled(Plugin.VenueDirectory.IsLoaded
+                ? "  No matching venues in the directory"
+                : "  Venue directory not loaded yet…");
+            ImGui.Spacing();
+            return;
+        }
+
+        foreach (var m in matches)
+        {
+            var label = string.IsNullOrWhiteSpace(m.Server) ? m.Name : $"{m.Name}  ({m.Server})";
+            if (ImGui.Selectable($"  {label}##addVenue_{m.Id}"))
+            {
+                var stub = MakeVenueStub(m);
+                if (!_favorites.IsTracked(stub))
+                    _favorites.ToggleVenue(stub);
+                _addVenueSearch = "";
+            }
+        }
+        ImGui.Spacing();
+    }
+
+    private static Venue MakeVenueStub(VenueInfo info)
+    {
+        var addr = info.District != null && info.Ward != null && info.Plot != null
+            ? $"{info.District}, Ward {info.Ward}, Plot {info.Plot}"
+            : "";
+        var dj = new LiveDJ
+        {
+            VenueName      = info.Name,
+            VenueId        = info.Id,
+            World          = info.Server,
+            DataCenter     = info.Datacenter,
+            District       = info.District,
+            Ward           = info.Ward,
+            Plot           = info.Plot,
+            Lifestream     = info.Lifestream,
+            VenueLogoUrl   = info.LogoUrl,
+            VenueBannerUrl = info.BannerUrl,
+        };
+        var venue = new Venue(info.Name, addr, dj) { Ward = info.Ward, Plot = info.Plot };
+        if (Enum.TryParse<HousingZone>(info.District?.Replace(" ", "") ?? "", true, out var zone))
+            venue.Zone = zone;
+        return venue;
+    }
+
+    /// <summary>
+    /// Shared region/DC filter popup body, opened by the DC button in each tab header.
+    /// </summary>
+    private void DrawDcFilterPopup(string popupId)
+    {
+        if (!ImGui.BeginPopup(popupId)) return;
 
         bool hasDcFilter = !string.IsNullOrEmpty(_config.SelectedDataCenter) || !string.IsNullOrEmpty(_config.SelectedRegion);
-        string dcLabel   = !string.IsNullOrEmpty(_config.SelectedDataCenter) ? _config.SelectedDataCenter!
-                         : !string.IsNullOrEmpty(_config.SelectedRegion)     ? $"All {_config.SelectedRegion}"
-                         : "All DCs";
-        float  dcBtnW    = ImGui.CalcTextSize(dcLabel).X + ImGui.GetStyle().FramePadding.X * 2 + 4f;
 
-        float rightBlockW = dcBtnW + btnSpacing + iconBtnW + btnSpacing + iconBtnW;
-
-        ImGui.SetCursorPosX(contentRight - rightBlockW);
-
-        if (hasDcFilter) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        if (ImGui.Button($"{dcLabel}##dchdr_{sortPopupId}")) ImGui.OpenPopup($"QuickDC_{sortPopupId}");
-        if (hasDcFilter) ImGui.PopStyleColor();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Filter by Data Center");
-
-        if (ImGui.BeginPopup($"QuickDC_{sortPopupId}"))
+        if (ImGui.Selectable("All DCs", !hasDcFilter))
+            ApplyDcFilter("", "");
+        ImGui.Separator();
+        foreach (var (region, dcs) in RegionData.Regions)
         {
-            if (ImGui.Selectable("All DCs", !hasDcFilter))
+            ImGui.TextDisabled(region);
+            if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
+                ApplyDcFilter(region, "");
+            foreach (var dc in dcs.Keys)
             {
-                _config.SelectedRegion     = "";
-                _config.SelectedDataCenter = "";
-                _config.SelectedWorld      = "";
-                _plugin.SaveConfig();
-                _refresh.ReprocessCurrentData();
+                if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
+                    ApplyDcFilter("", dc);
             }
-            ImGui.Separator();
-            foreach (var (region, dcs) in RegionData.Regions)
-            {
-                ImGui.TextDisabled(region);
-                if (ImGui.Selectable($"  All {region}", _config.SelectedRegion == region && string.IsNullOrEmpty(_config.SelectedDataCenter)))
-                {
-                    _config.SelectedRegion     = region;
-                    _config.SelectedDataCenter = "";
-                    _config.SelectedWorld      = "";
-                    _plugin.SaveConfig();
-                    _refresh.ReprocessCurrentData();
-                }
-                foreach (var dc in dcs.Keys)
-                {
-                    if (ImGui.Selectable($"    {dc}", _config.SelectedDataCenter == dc))
-                    {
-                        _config.SelectedRegion     = "";
-                        _config.SelectedDataCenter = dc;
-                        _config.SelectedWorld      = "";
-                        _plugin.SaveConfig();
-                        _refresh.ReprocessCurrentData();
-                    }
-                }
-            }
-            ImGui.EndPopup();
         }
+        ImGui.EndPopup();
+    }
 
-        ImGui.SameLine(0, btnSpacing);
-        bool isCompact = _config.CardViewMode == ViewMode.Compact;
-        var toggleIcon = isCompact ? FontAwesomeIcon.Th : FontAwesomeIcon.List;
-        if (isCompact) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        ImGui.PushFont(UiBuilder.IconFont);
-        if (ImGui.Button($"{toggleIcon.ToIconString()}##viewtoggle_{sortPopupId}"))
-        {
-            _config.CardViewMode = isCompact ? ViewMode.Card : ViewMode.Compact;
-            _plugin.SaveConfig();
-        }
-        ImGui.PopFont();
-        if (isCompact) ImGui.PopStyleColor();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip(isCompact ? "Switch to Card view" : "Switch to Compact view");
-
-        ImGui.SameLine(0, btnSpacing);
-        bool sortActive = sortMode != DjSortMode.Random;
-        if (sortActive) ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(1f, 0.85f, 0.2f, 1f));
-        ImGui.PushFont(UiBuilder.IconFont);
-        if (ImGui.Button($"{FontAwesomeIcon.Filter.ToIconString()}##sort_{sortPopupId}"))
-            ImGui.OpenPopup(sortPopupId);
-        ImGui.PopFont();
-        if (sortActive) ImGui.PopStyleColor();
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sort");
-
-        if (ImGui.BeginPopup(sortPopupId))
-        {
-            if (ImGui.Selectable("Random (default)",     sortMode == DjSortMode.Random))       { sortMode = DjSortMode.Random;       onSortChanged(); }
-            if (ImGui.Selectable("Viewers (high → low)", sortMode == DjSortMode.ViewerCount))  { sortMode = DjSortMode.ViewerCount;  onSortChanged(); }
-            if (ImGui.Selectable("Alphabetical",          sortMode == DjSortMode.Alphabetical)) { sortMode = DjSortMode.Alphabetical; onSortChanged(); }
-            if (ImGui.Selectable("By Datacenter",         sortMode == DjSortMode.DataCenter))   { sortMode = DjSortMode.DataCenter;   onSortChanged(); }
-            if (ImGui.Selectable("Nearest to me",         sortMode == DjSortMode.Proximity))    { sortMode = DjSortMode.Proximity;    onSortChanged(); }
-            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Sorts by proximity to your current housing plot.\nHas no effect outside housing areas.");
-            ImGui.EndPopup();
-        }
-
-        ImGui.Spacing();
+    private void ApplyDcFilter(string region, string dataCenter)
+    {
+        _config.SelectedRegion     = region;
+        _config.SelectedDataCenter = dataCenter;
+        _config.SelectedWorld      = "";
+        _plugin.SaveConfig();
+        _refresh.ReprocessCurrentData();
     }
 
     private void DrawSectionHeader(string title)

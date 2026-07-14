@@ -82,14 +82,14 @@ public class EventCard : BaseCard
             if (ev.IsFeatured) badges.Add(("[Featured]", new Vector4(1f,   0.85f, 0.2f, 1f)));
             if (ev.IsCharity)  badges.Add(("[Charity]",  new Vector4(0.4f, 1f,   0.5f, 1f)));
 
-            float totalW = badges.Sum(b => ImGui.CalcTextSize(b.Text).X + 4f);
+            float totalW = badges.Sum(b => ImGui.CalcTextSize(b.Text).X + 4f.Scaled());
             float rightX = ImGui.GetContentRegionMax().X - totalW * 2f;
 
             ImGui.SameLine(rightX);
             foreach (var (text, color) in badges)
             {
                 ImGui.TextColored(color, text);
-                ImGui.SameLine(0, 4f);
+                ImGui.SameLine(0, 4f.Scaled());
             }
             ImGui.NewLine();
         }
@@ -213,6 +213,27 @@ public class EventCard : BaseCard
             }, null));
         }
 
+        // Reminder bell — only for events that haven't started yet
+        if (!isActiveNow && !string.IsNullOrEmpty(ev.Id) &&
+            DateTime.TryParse(ev.StartDate, out var evStart) && evStart.ToUniversalTime() > DateTime.UtcNow)
+        {
+            bool reminded = _config.EventReminderIds.Contains(ev.Id);
+            actions.Add((reminded ? FontAwesomeIcon.BellSlash : FontAwesomeIcon.Bell,
+                reminded ? "Cancel Reminder" : "Remind Me", () =>
+            {
+                if (!_config.EventReminderIds.Remove(ev.Id))
+                    _config.EventReminderIds.Add(ev.Id);
+                _config.Save();
+                if (_config.EventReminderIds.Contains(ev.Id))
+                    _notifications.AddNotification(new Notification
+                    {
+                        Title   = "XIV Rolladeck",
+                        Content = $"You'll be reminded ~15 min before {ev.Name} starts.",
+                        Type    = NotificationType.Success,
+                    });
+            }, null));
+        }
+
         if (actions.Count > 0)
             DrawActionBar($"event_{ev.Id}", actions.ToArray());
         else
@@ -232,7 +253,7 @@ public class EventCard : BaseCard
         if (tex is ISharedImmediateTexture shared)
         {
             var wrap = shared.GetWrapOrEmpty();
-            if (wrap != null) DrawSquareLogo(wrap.Handle, 42f, isLive);
+            if (wrap != null) DrawSquareLogo(wrap.Handle, 42f.Scaled(), isLive);
             return;
         }
         _images.QueueLoad(url, key);
@@ -242,7 +263,7 @@ public class EventCard : BaseCard
     {
         var pos      = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
-        float rounding = 6f;
+        float rounding = 6f.Scaled();
 
         Vector4 tint = isLive ? new(1, 1, 1, 1) : new Vector4(0.33f, 0.33f, 0.33f, 1f) * 0.8f;
         drawList.AddImageRounded(texture, pos, new Vector2(pos.X + size, pos.Y + size),
@@ -252,13 +273,13 @@ public class EventCard : BaseCard
             drawList.AddRectFilled(pos, new Vector2(pos.X + size, pos.Y + size),
                 ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.25f)), rounding);
 
-        float borderThickness = 2f;
+        float borderThickness = 2f.Scaled();
         uint  borderColor;
 
         if (isLive)
         {
             float pulse = (float)(0.5 + 0.5 * Math.Sin(ImGui.GetTime() * 3.0));
-            borderThickness = 2f + pulse * 1f;
+            borderThickness = (2f + pulse * 1f).Scaled();
             // Teal/cyan pulse for events
             borderColor = ImGui.GetColorU32(new Vector4(0.2f + pulse * 0.1f, 0.85f + pulse * 0.1f, 0.9f, 0.7f + pulse * 0.3f));
         }
@@ -271,7 +292,7 @@ public class EventCard : BaseCard
             borderColor, rounding, ImDrawFlags.None, borderThickness);
 
         ImGui.Dummy(new Vector2(size, size));
-        ImGui.SameLine(0, 8f);
+        ImGui.SameLine(0, 8f.Scaled());
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

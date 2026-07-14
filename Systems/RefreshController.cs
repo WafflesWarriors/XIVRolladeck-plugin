@@ -23,6 +23,21 @@ public class RefreshController : IDisposable
     public IReadOnlyList<Venue>           CurrentVenues { get; private set; } = Array.Empty<Venue>();
     public IReadOnlyList<RolladeckEvent>  CurrentEvents { get; private set; } = Array.Empty<RolladeckEvent>();
 
+    // Unfiltered live state (no region/DC/world/search filter). Used where true
+    // liveness matters regardless of display filters — e.g. the Saved tabs, so a
+    // favorite streaming on another DC doesn't get shown as "Offline".
+    public IReadOnlyList<LiveDJ>         AllDJs    { get; private set; } = Array.Empty<LiveDJ>();
+    public IReadOnlyList<Venue>          AllVenues { get; private set; } = Array.Empty<Venue>();
+    public IReadOnlyList<RolladeckEvent> AllEvents { get; private set; } = Array.Empty<RolladeckEvent>();
+
+    // O(1) liveness lookup for cards (drawn every frame).
+    public IReadOnlySet<string> LiveDjNames { get; private set; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    // Bumped whenever the live data changes; lets the UI cache sorted/derived
+    // lists per frame instead of re-sorting on every draw.
+    public int DataVersion { get; private set; }
+
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
 
     public event Action? OnDataUpdated;
@@ -85,9 +100,20 @@ public class RefreshController : IDisposable
         var allVenues = _service.GetLiveVenues();
         var allEvents = _service.GetLiveEvents();
 
+        PublishLiveState(allDjs, allVenues, allEvents);
         ApplyFilters(allDjs, allVenues, allEvents);
 
         OnDataUpdated?.Invoke();
+    }
+
+    private void PublishLiveState(IReadOnlyList<LiveDJ> allDjs, IReadOnlyList<Venue> allVenues,
+                                  IReadOnlyList<RolladeckEvent> allEvents)
+    {
+        AllDJs      = allDjs;
+        AllVenues   = allVenues;
+        AllEvents   = allEvents;
+        LiveDjNames = allDjs.Select(d => d.DjName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        DataVersion++;
     }
 
     private void ApplyFilters(IReadOnlyList<LiveDJ> allDjs, IReadOnlyList<Venue> allVenues,
@@ -158,6 +184,7 @@ public class RefreshController : IDisposable
             _notifications.ProcessLiveState(allDjs, allVenues);
 
             // Apply region/DC/world/search filtering for display only
+            PublishLiveState(allDjs, allVenues, allEvents);
             ApplyFilters(allDjs, allVenues, allEvents);
             LastUpdated = DateTime.Now;
             OnDataUpdated?.Invoke();

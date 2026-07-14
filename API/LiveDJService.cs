@@ -10,8 +10,11 @@ public class LiveDJService : IDisposable
     private readonly RolladeckClient _client = new();
     private readonly TimeSpan _manualCooldown = TimeSpan.FromSeconds(180);
 
-    private readonly List<LiveDJ>           _currentDJs    = new();
-    private readonly List<RolladeckEvent>   _currentEvents = new();
+    // Replaced wholesale on refresh (reference swap) rather than mutated in place —
+    // RefreshAsync runs on a background thread while the framework/UI thread iterates
+    // these lists, so in-place Clear/AddRange can throw mid-enumeration.
+    private List<LiveDJ>           _currentDJs    = new();
+    private List<RolladeckEvent>   _currentEvents = new();
     private DateTime _lastManualRefresh = DateTime.MinValue;
 
     private LiveDJ? _debugFakeDJ = null;
@@ -26,15 +29,17 @@ public class LiveDJService : IDisposable
 
     public IReadOnlyList<LiveDJ> GetLiveDJs()
     {
-        if (_debugFakeDJ == null) return CurrentDJs;
-        var list = new List<LiveDJ>(_currentDJs) { _debugFakeDJ };
+        var current = _currentDJs;
+        if (_debugFakeDJ == null) return current;
+        var list = new List<LiveDJ>(current) { _debugFakeDJ };
         return list;
     }
 
     public IReadOnlyList<RolladeckEvent> GetLiveEvents()
-    {   
-        if (_debugFakeEvent == null) return _currentEvents;
-        var list = new List<RolladeckEvent>(_currentEvents) { _debugFakeEvent };
+    {
+        var current = _currentEvents;
+        if (_debugFakeEvent == null) return current;
+        var list = new List<RolladeckEvent>(current) { _debugFakeEvent };
         return list;
     }
 
@@ -86,13 +91,12 @@ public class LiveDJService : IDisposable
                 }
             }
 
-            _currentDJs.Clear();
-            _currentDJs.AddRange(allDjs.Where(dj => !string.IsNullOrWhiteSpace(dj.Address)));
+            _currentDJs = allDjs.Where(dj => !string.IsNullOrWhiteSpace(dj.Address)).ToList();
 
             // Store events — API already filters to active + 24h lookahead
-            _currentEvents.Clear();
-            if (response.Events != null)
-                _currentEvents.AddRange(response.Events);
+            _currentEvents = response.Events != null
+                ? new List<RolladeckEvent>(response.Events)
+                : new List<RolladeckEvent>();
 
             LastUpdated = DateTime.UtcNow;
 
@@ -111,9 +115,10 @@ public class LiveDJService : IDisposable
 
     public IReadOnlyList<Venue> GetLiveVenues()
     {
+        var current = _currentDJs;
         var source = _debugFakeDJ != null
-            ? _currentDJs.Append(_debugFakeDJ)
-            : (IEnumerable<LiveDJ>)_currentDJs;
+            ? current.Append(_debugFakeDJ)
+            : (IEnumerable<LiveDJ>)current;
 
         return source
             .Select(dj => new Venue(

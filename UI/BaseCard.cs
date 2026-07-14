@@ -14,35 +14,32 @@ public abstract class BaseCard
     private static readonly Vector4 CardBorder     = new(0.28f, 0.24f, 0.38f, 1.00f);
     private static readonly Vector4 CardBorderLive = new(0.55f, 0.30f, 0.90f, 0.85f);
 
-    public const float CardPadLeft   = 8f;   // left inner padding
-    private const float CardPadRight  = 16f;  // right inner padding
-    private const float CardPadBot    = 10f;  // bottom inner padding
-    private const float MinCardWidth  = 390f; // never narrower than this (e.g. saved cards with few buttons)
+    public static float CardPadLeft   => 8f.Scaled();   // left inner padding
+    private static float CardPadRight => 16f.Scaled();  // right inner padding
+    private static float CardPadBot   => 10f.Scaled();  // bottom inner padding
+    private static float MinCardWidth => 390f.Scaled(); // never narrower than this (e.g. saved cards with few buttons)
 
     private Vector2 _cardStart;
-    private static float _cardWidth = 0f;
-    private string  _currentChild = "";
-    private static readonly System.Collections.Generic.Dictionary<string, float> _childWidths = new();
-
-    /// <summary>
-    /// Call before each BeginChild that renders cards. Switches the width context
-    /// so DrawBanner uses the stored width from that child's previous frame,
-    /// preventing cross-child contamination when scroll regions have different widths.
-    /// </summary>
-    public void SetChildContext(string childId)
-    {
-        _currentChild = childId;
-        float ownWidth = _childWidths.TryGetValue(childId, out var w) ? w : 0f;
-        float maxKnown = _childWidths.Count > 0 ? System.Linq.Enumerable.Max(_childWidths.Values) : 0f;
-        _cardWidth = Math.Max(ownWidth, maxKnown);
-    }
+    private float   _cardWidth = 0f;   // set by DrawBanner or BeginCard, cleared by EndCard
     private bool    _cardIsLive;
     private bool    _cardIsOffline;
+
+    // Cards fill the available width of the enclosing scroll region (which already
+    // accounts for scrollbars and window padding), with a floor so content doesn't
+    // collapse in very narrow windows. Recomputed every card, so cards track window
+    // resizes and UI-scale changes immediately.
+    private static float ComputeCardWidth() =>
+        MathF.Max(ImGui.GetContentRegionAvail().X, MinCardWidth);
 
     protected void BeginCard(string id, bool isLive = false, bool isOffline = false)
     {
         _cardIsLive    = isLive;
         _cardIsOffline = isOffline;
+
+        // DrawBanner (when a banner was drawn) has already fixed this card's width
+        // so banner and body always match; otherwise compute it now.
+        if (_cardWidth <= 0f)
+            _cardWidth = ComputeCardWidth();
 
         // Split BEFORE any card content is submitted so that all content goes into
         // channel 1 (foreground). EndCard then writes the background into channel 0.
@@ -53,7 +50,7 @@ public abstract class BaseCard
         _cardStart = ImGui.GetCursorScreenPos();
 
         var cur = ImGui.GetCursorPos();
-        ImGui.SetCursorPos(new Vector2(cur.X + CardPadLeft, cur.Y + 4f));
+        ImGui.SetCursorPos(new Vector2(cur.X + CardPadLeft, cur.Y + 4f.Scaled()));
     }
 
     protected void EndCard()
@@ -65,23 +62,23 @@ public abstract class BaseCard
 
         var cardEnd = ImGui.GetItemRectMax();
 
-        // Measure content width — keep whichever is larger: measured, inherited, or minimum.
-        // This ensures offline cards (fewer buttons) match the width of live cards (more buttons).
+        // Never let the border cut through content: if the content is wider than the
+        // available region (very narrow window), grow the card to cover it.
         float measured = cardEnd.X - _cardStart.X + CardPadRight;
-        _cardWidth = Math.Max(Math.Max(measured, _cardWidth), MinCardWidth);
-        if (_currentChild != "") _childWidths[_currentChild] = _cardWidth;
+        float width    = Math.Max(_cardWidth, measured);
+        _cardWidth = 0f; // reset for the next card
 
         var p1 = new Vector2(_cardStart.X, _cardStart.Y);
-        var p2 = new Vector2(_cardStart.X + _cardWidth, cardEnd.Y + 2f);
+        var p2 = new Vector2(_cardStart.X + width, cardEnd.Y + 2f.Scaled());
 
         var drawList = ImGui.GetWindowDrawList();
         drawList.ChannelsSetCurrent(0);
 
-        const float rounding = 6f;
+        float rounding = 6f.Scaled();
         var bg = _cardIsOffline ? CardBgOffline : CardBg;
         drawList.AddRectFilled(p1, p2, ImGui.GetColorU32(bg), rounding);
         var borderColor = _cardIsLive ? CardBorderLive : CardBorder;
-        drawList.AddRect(p1, p2, ImGui.GetColorU32(borderColor), rounding, ImDrawFlags.None, 1f);
+        drawList.AddRect(p1, p2, ImGui.GetColorU32(borderColor), rounding, ImDrawFlags.None, 1f.Scaled());
 
         drawList.ChannelsMerge();
 
@@ -91,12 +88,13 @@ public abstract class BaseCard
 
     /// <summary>
     /// Draws a banner image before BeginCard (must be called outside BeginGroup).
-    /// Uses the same fixed CardWidth so the banner and card body are always aligned.
+    /// Fixes the card width for the following BeginCard so banner and body align.
     /// Returns the banner screen rect. Advances the cursor below the banner.
     /// </summary>
     protected (Vector2 Origin, Vector2 Size)? DrawBanner(ISharedImmediateTexture? tex, bool isLive)
     {
-        float bannerWidth = _cardWidth > 0f ? _cardWidth : MinCardWidth;
+        _cardWidth = ComputeCardWidth();
+        float bannerWidth  = _cardWidth;
         float bannerHeight = MathF.Floor(bannerWidth / 3f); // 3:1 display height, bottom-crop of 2:1 image
         var   bannerPos    = ImGui.GetCursorScreenPos();
 
@@ -115,7 +113,7 @@ public abstract class BaseCard
                 drawList.AddImageRounded(
                     wrap.Handle, bannerPos, bannerEnd,
                     new Vector2(0, 1f / 3f), new Vector2(1, 1),
-                    ImGui.GetColorU32(tint), 4f);
+                    ImGui.GetColorU32(tint), 4f.Scaled());
 
                 // Two-layer gradient: subtle at top, heavier toward bottom for readability
                 // drawList.AddRectFilled(bannerPos, bannerEnd,
@@ -149,7 +147,7 @@ public abstract class BaseCard
             ImGui.TextUnformatted(icon.ToIconString());
             ImGui.PopFont();
 
-            ImGui.SameLine(0, 2f);
+            ImGui.SameLine(0, 2f.Scaled());
 
             if (ImGui.Button($"{label}##{id}"))
                 callback();
@@ -178,7 +176,7 @@ public abstract class BaseCard
             ImGui.TextUnformatted(icon.ToIconString());
             ImGui.PopFont();
 
-            ImGui.SameLine(0, 2f);
+            ImGui.SameLine(0, 2f.Scaled());
 
             if (disabled) ImGui.BeginDisabled();
             if (ImGui.Button($"{label}##{id}"))
@@ -193,6 +191,27 @@ public abstract class BaseCard
         }
 
         ImGui.NewLine();
+    }
+
+    /// <summary>
+    /// Square icon-font button sized to the standard frame height (used by compact rows).
+    /// Returns true when clicked while enabled. Pass a disabledReason to disable.
+    /// </summary>
+    protected static bool IconButton(FontAwesomeIcon icon, string id, string tooltip, string? disabledReason = null)
+    {
+        bool disabled = !string.IsNullOrEmpty(disabledReason);
+        float h = ImGui.GetFrameHeight();
+
+        if (disabled) ImGui.BeginDisabled();
+        ImGui.PushFont(UiBuilder.IconFont);
+        bool clicked = ImGui.Button($"{icon.ToIconString()}##{id}", new Vector2(h, h));
+        ImGui.PopFont();
+        if (disabled) ImGui.EndDisabled();
+
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(disabled ? disabledReason! : tooltip);
+
+        return clicked && !disabled;
     }
 
     protected static string TruncateWithEllipsis(string text, float maxWidth)

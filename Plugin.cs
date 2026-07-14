@@ -29,6 +29,7 @@ public sealed class Plugin : IDalamudPlugin
     [PluginService] public static IClientState ClientState { get; private set; } = null!;
     [PluginService] public static IObjectTable      ObjectTable  { get; private set; } = null!;
     [PluginService] public static IPartyFinderGui   PartyFinder  { get; private set; } = null!;
+    [PluginService] public static IDtrBar           DtrBar       { get; private set; } = null!;
 
     public static IPCLifestream                Lifestream          { get; private set; } = null!;
     public static Systems.NotificationManager  NotificationManager { get; private set; } = null!;
@@ -53,6 +54,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly RefreshController _refresh;
     private readonly MainWindow _mainWindow;
     private ConfigWindow? _configWindow;
+    private readonly Dalamud.Game.Gui.Dtr.IDtrBarEntry _dtrEntry;
     // private UI.PartyFinderOverlay? _pfOverlay; // overlay disabled — revisit later
 
 
@@ -98,10 +100,15 @@ public sealed class Plugin : IDalamudPlugin
         _configWindow = new ConfigWindow(this, Config, _notifications, _favorites, _refresh, Lifestream, _client);
         _windowSystem.AddWindow(_configWindow);
 
+        // Server info bar entry — live DJ count, click to toggle the window
+        _dtrEntry = DtrBar.Get("XIV Rolladeck");
+        _dtrEntry.OnClick = _ => _mainWindow.IsOpen = !_mainWindow.IsOpen;
+        UpdateDtrBar();
+
         // Commands
         CommandManager.AddHandler(CommandName, new CommandInfo(OnCommand)
         {
-            HelpMessage = "Open XIV Rolladeck. Use 'config' to open settings."
+            HelpMessage = "Browse live FFXIV DJs, venues, and events, then track your favorites.\n/rolladeck config opens settings.\n/rolladeck <name> jumps straight to a search."
         });
         CommandManager.AddHandler(CommandAlias1, new CommandInfo(OnCommand)
         {
@@ -129,6 +136,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private void OnRefreshDataUpdated()
     {
+        // OnDataUpdated can fire from a background refresh; DTR is game UI state.
+        Framework.RunOnFrameworkThread(UpdateDtrBar);
+
         _favorites.ReconcileLiveDJsWithWebFavorites(_refresh.CurrentDJs);
         _favorites.ReconcileLiveVenuesWithWebFavorites(_refresh.CurrentVenues);
 
@@ -165,10 +175,30 @@ public sealed class Plugin : IDalamudPlugin
             System.Threading.Tasks.TaskScheduler.Default);
     }
 
+    /// <summary>Applies the config toggle and refreshes the DTR text/tooltip.</summary>
+    public void UpdateDtrBar()
+    {
+        _dtrEntry.Shown = Config.ShowDtrBar;
+        if (!Config.ShowDtrBar) return;
+
+        int count = _refresh.AllDJs.Count;
+        _dtrEntry.Text    = $"♪ {count}";
+        _dtrEntry.Tooltip = $"XIV Rolladeck — {count} live DJ{(count == 1 ? "" : "s")}\nClick to open";
+    }
+
     private bool _wasPfOpen = false;
+    private DateTime _nextReminderCheck = DateTime.MinValue;
 
     private void OnFrameworkUpdate(Dalamud.Plugin.Services.IFramework framework)
     {
+        // Event reminders tick independently of data refreshes so a "15 min before"
+        // toast isn't missed between refresh intervals.
+        if (DateTime.UtcNow >= _nextReminderCheck)
+        {
+            _nextReminderCheck = DateTime.UtcNow.AddSeconds(30);
+            _notifications.TickEventReminders(_refresh.AllEvents);
+        }
+
         if (!Config.AttachToPartyFinder) return;
 
         var addon   = GameGui.GetAddonByName("LookingForGroup", 1);
@@ -191,7 +221,17 @@ public sealed class Plugin : IDalamudPlugin
                 OnBetaCommand();
                 break;
             default:
-                _mainWindow.IsOpen = !_mainWindow.IsOpen;
+                // "/rolladeck <name>" — open the window with the search pre-filled.
+                if (!string.IsNullOrWhiteSpace(args))
+                {
+                    Config.SearchTerm = args.Trim();
+                    _refresh.ReprocessCurrentData();
+                    _mainWindow.IsOpen = true;
+                }
+                else
+                {
+                    _mainWindow.IsOpen = !_mainWindow.IsOpen;
+                }
                 break;
         }
     }
@@ -250,6 +290,7 @@ public sealed class Plugin : IDalamudPlugin
 
         _windowSystem.RemoveAllWindows();
 
+        _dtrEntry.Remove();
         Images.Dispose();
 
         _refresh.OnDataUpdated -= _housingDetector.OnLiveDataRefreshed;

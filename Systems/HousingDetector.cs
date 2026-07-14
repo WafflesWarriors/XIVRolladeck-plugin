@@ -37,8 +37,14 @@ public sealed class HousingDetector : IDisposable
     private readonly Configuration        _config;
     private readonly IPluginLog           _log;
 
-    private readonly DalamudLinkPayload _chatLinkPayload;
-    private string _pendingLinkUrl = "";
+    // Rotating pool of chat-link handlers. A single shared handler + URL field means
+    // that when two DJs are detected in one check, both chat links open the URL of
+    // whichever notification was dispatched last. Each slot keeps its own URL instead.
+    private const uint ChatLinkBaseId = 1001;
+    private const int  ChatLinkSlots  = 8;
+    private readonly DalamudLinkPayload[] _chatLinkPayloads = new DalamudLinkPayload[ChatLinkSlots];
+    private readonly string[] _chatLinkUrls = new string[ChatLinkSlots];
+    private int _nextChatLinkSlot;
 
     public PlayerLocation? CurrentPlayerLocation { get; private set; }
     private DateTime _locationRefreshAt = DateTime.MinValue;
@@ -68,7 +74,13 @@ public sealed class HousingDetector : IDisposable
         _config        = config;
         _log           = log;
 
-        _chatLinkPayload = chatGui.AddChatLinkHandler(1001, (_, __) => Dalamud.Utility.Util.OpenLink(_pendingLinkUrl));
+        for (var i = 0; i < ChatLinkSlots; i++)
+        {
+            var slot = i;
+            _chatLinkUrls[i]     = "";
+            _chatLinkPayloads[i] = chatGui.AddChatLinkHandler(ChatLinkBaseId + (uint)i,
+                (_, _) => Dalamud.Utility.Util.OpenLink(_chatLinkUrls[slot]));
+        }
 
         _clientState.TerritoryChanged += OnTerritoryChanged;
         _framework.Update             += OnFrameworkUpdate;
@@ -78,7 +90,8 @@ public sealed class HousingDetector : IDisposable
     {
         _clientState.TerritoryChanged -= OnTerritoryChanged;
         _framework.Update             -= OnFrameworkUpdate;
-        _chatGui.RemoveChatLinkHandler(1001);
+        for (var i = 0; i < ChatLinkSlots; i++)
+            _chatGui.RemoveChatLinkHandler(ChatLinkBaseId + (uint)i);
     }
 
     // ── Territory change ─────────────────────────────────────────────────────
@@ -150,14 +163,11 @@ public sealed class HousingDetector : IDisposable
         CurrentPlayerLocation = new PlayerLocation(worldName, dcName, region, district, ward, plot);
     }
 
-    private static string GetRegionFromDC(string dc) => dc switch
-    {
-        "Aether" or "Primal" or "Crystal" or "Dynamis" => "NA",
-        "Chaos"  or "Light"                             => "EU",
-        "Elemental" or "Gaia" or "Mana" or "Meteor"    => "JP",
-        "Materia"                                       => "OC",
-        _                                               => ""
-    };
+    // Uses the same DC→region table that enriches DJ data (RegionLookup), so the
+    // strings always match in proximity comparisons. A hardcoded switch here once
+    // returned "OC" while DJ data said "OCE", silently breaking proximity sort on Materia.
+    private static string GetRegionFromDC(string dc) =>
+        RegionLookup.DataCenterToRegion.TryGetValue(dc, out var region) ? region : "";
 
     // ── Core detection ───────────────────────────────────────────────────────
 
@@ -286,11 +296,14 @@ public sealed class HousingDetector : IDisposable
         // Chat line
         if (_config.HousingChatMessage)
         {
-            _pendingLinkUrl = url;
+            var slot = _nextChatLinkSlot;
+            _nextChatLinkSlot = (_nextChatLinkSlot + 1) % ChatLinkSlots;
+            _chatLinkUrls[slot] = url;
+
             var msg = new SeStringBuilder()
                 .AddUiForeground("[XIV Rolladeck] ", 62)
                 .AddText($"{dj.DjName} is {where} ")
-                .Add(_chatLinkPayload)
+                .Add(_chatLinkPayloads[slot])
                 .AddUiForeground(url, 37)
                 .Add(RawPayload.LinkTerminator)
                 .Build();

@@ -2,6 +2,7 @@
 using Dalamud.Plugin.Services;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using XIVRolladeck.Types;
 using DalamudNotificationManager = Dalamud.Plugin.Services.INotificationManager;
 
@@ -142,6 +143,61 @@ public sealed class NotificationManager
     private static string Normalize(string? value)
     {
         return string.IsNullOrWhiteSpace(value) ? string.Empty : value.Trim().ToLowerInvariant();
+    }
+
+    // ── Event reminders ─────────────────────────────────────────────────────
+
+    private static readonly TimeSpan EventReminderLead = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Fires reminder toasts for events the user opted into (bell on the event card).
+    /// Called on a throttled framework tick so reminders fire between data refreshes
+    /// too. Each reminder fires once and is then removed from the config.
+    /// </summary>
+    public void TickEventReminders(IReadOnlyList<RolladeckEvent> events)
+    {
+        var config = _favorites.Config;
+        if (config.EventReminderIds.Count == 0) return;
+
+        bool changed = false;
+        foreach (var id in config.EventReminderIds.ToList())
+        {
+            var ev = events.FirstOrDefault(e => e.Id == id);
+            if (ev == null)
+            {
+                // Event left the feed (ended/removed) — drop the reminder. Only prune
+                // when we actually have event data, so an API hiccup doesn't wipe them.
+                if (events.Count > 0)
+                {
+                    config.EventReminderIds.Remove(id);
+                    changed = true;
+                }
+                continue;
+            }
+
+            if (!DateTime.TryParse(ev.StartDate, out var start)) continue;
+            var untilStart = start.ToUniversalTime() - DateTime.UtcNow;
+            if (untilStart > EventReminderLead) continue;
+
+            var when = untilStart.TotalMinutes >= 1  ? $"starts in {(int)Math.Ceiling(untilStart.TotalMinutes)} min"
+                     : untilStart.TotalMinutes >= -5 ? "is starting now"
+                                                     : "has started";
+            var at = string.IsNullOrWhiteSpace(ev.VenueName) ? "" : $" at {ev.VenueName!.Trim()}";
+
+            _log.Info($"[Notification] Event reminder: {ev.Name} {when}");
+            _notifications.AddNotification(new Notification
+            {
+                Title           = "XIV Rolladeck — Event Reminder",
+                Content         = $"{ev.Name} {when}{at}.",
+                Type            = NotificationType.Info,
+                InitialDuration = TimeSpan.FromSeconds(15),
+            });
+
+            config.EventReminderIds.Remove(id);
+            changed = true;
+        }
+
+        if (changed) config.Save();
     }
 
     public void SendTestNotification()

@@ -1,4 +1,4 @@
-﻿using Dalamud.Bindings.ImGui;
+using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.ImGuiNotification;
 using Dalamud.Interface.Textures;
@@ -42,7 +42,7 @@ public class VenueCard : BaseCard
         if (tex is ISharedImmediateTexture shared)
         {
             var wrap = shared.GetWrapOrEmpty();
-            if (wrap != null) DrawSquareImage(wrap.Handle, 42f, isLive, isDjSaved, isSaved, isSavedTab);
+            if (wrap != null) DrawSquareImage(wrap.Handle, 42f.Scaled(), isLive, isDjSaved, isSaved, isSavedTab);
             return;
         }
         _images.QueueLoad(url, key);
@@ -52,7 +52,7 @@ public class VenueCard : BaseCard
     {
         var pos      = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
-        float rounding = 6f;
+        float rounding = 6f.Scaled();
 
         Vector4 tint = new(1, 1, 1, 1);
         if (!isLive) { tint = new Vector4(0.33f, 0.33f, 0.33f, 1f) * 0.8f; }
@@ -64,13 +64,13 @@ public class VenueCard : BaseCard
             drawList.AddRectFilled(pos, new Vector2(pos.X + size, pos.Y + size),
                 ImGui.GetColorU32(new Vector4(0f, 0f, 0f, 0.25f)), rounding);
 
-        float borderThickness = 2f;
+        float borderThickness = 2f.Scaled();
         uint  borderColor     = ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.5f));
 
         if (isLive)
         {
             float pulse = (float)(0.5 + 0.5 * Math.Sin(ImGui.GetTime() * 3.0));
-            borderThickness = 2f + pulse * 1f;
+            borderThickness = (2f + pulse * 1f).Scaled();
             if      (isSavedTab) borderColor = ImGui.GetColorU32(new Vector4(0.9f + pulse*0.1f, 0.2f + pulse*0.2f, 0.2f + pulse*0.2f, 0.6f + pulse*0.3f)); // red
             else if (isDjSaved)  borderColor = ImGui.GetColorU32(new Vector4(1.0f, 0.9f + pulse*0.1f, 0.2f, 0.7f + pulse*0.3f));                             // gold — saved DJ performing
             else if (isSaved)    borderColor = ImGui.GetColorU32(new Vector4(0.75f + pulse*0.15f, 0.2f + pulse*0.1f, 1.0f, 0.7f + pulse*0.3f));              // purple — saved venue, unsaved DJ
@@ -80,7 +80,7 @@ public class VenueCard : BaseCard
             borderColor, rounding, ImDrawFlags.None, borderThickness);
 
         ImGui.Dummy(new Vector2(size, size));
-        ImGui.SameLine(0, 8f);
+        ImGui.SameLine(0, 8f.Scaled());
     }
 
     private void DrawInternal(Venue venue, bool showFullActions, bool isOffline = false, bool isSavedTab = false, ViewMode viewMode = ViewMode.Card)
@@ -88,6 +88,12 @@ public class VenueCard : BaseCard
         bool isLive    = !isOffline;
         bool isSaved   = _favorites.IsTracked(venue);
         bool isDjSaved = venue.Dj != null && _favorites.IsTracked(venue.Dj);
+
+        if (viewMode == ViewMode.Compact)
+        {
+            DrawCompactRow(venue, isLive, isSaved, isOffline);
+            return;
+        }
 
         var logoKey   = $"venuelogo_{venue.Name}_{venue.VenueLogoUrl}";
         var bannerKey = $"venuebanner_{venue.Name}_{venue.VenueBannerUrl}";
@@ -98,11 +104,8 @@ public class VenueCard : BaseCard
             _images.QueueLoad(venue.VenueLogoUrl, logoKey);
 
         // ── Banner: drawn before BeginCard so it's outside the group ──────────
-        if (viewMode == ViewMode.Card)
-        {
-            var bannerTex = _images.GetCached(bannerKey) ?? _images.GetFallbackBanner();
-            DrawBanner(bannerTex, isLive);
-        }
+        var bannerTex = _images.GetCached(bannerKey) ?? _images.GetFallbackBanner();
+        DrawBanner(bannerTex, isLive);
 
         // ── Card body ──────────────────────────────────────────────────────────
         var cardId = $"venuecard_{venue.Name}_{venue.RawAddress}";
@@ -112,32 +115,16 @@ public class VenueCard : BaseCard
         DrawLogo(venue.VenueLogoUrl, logoKey, isLive, isDjSaved, isSaved, isSavedTab);
         ImGui.BeginGroup();
 
-        // Line 1: name + star (clickable → Rolladeck profile)
+        // Line 1: name (click → venue page, right-click → context menu) + star
         ImGui.SetWindowFontScale(1.15f);
         ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
         ImGui.SetWindowFontScale(1.0f);
-        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile");
-        if (ImGui.IsItemClicked())
-            Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}?utm_source=plugin&utm_medium=dalamud");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile\nRight-click for more options");
+        if (ImGui.IsItemClicked()) OpenVenuePage(venue);
+        DrawContextMenu(venue, isLive, isSaved);
 
         ImGui.SameLine();
-        var starColor = isSaved
-            ? new Vector4(1f, 0.85f, 0.2f, 1f)
-            : new Vector4(1f, 1f, 1f, 0.25f);
-        ImGui.PushFont(UiBuilder.IconFont);
-        ImGui.PushStyleColor(ImGuiCol.Text, starColor);
-        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
-        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.08f));
-        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 0.4f, 0.15f));
-        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2f, 0f));
-        if (ImGui.SmallButton($"{FontAwesomeIcon.Star.ToIconString()}##track_{venue.Name}_{venue.RawAddress}"))
-            _favorites.ToggleVenue(venue);
-        bool starHovered = ImGui.IsItemHovered();
-        ImGui.PopStyleVar();
-        ImGui.PopStyleColor(4);
-        ImGui.PopFont();
-        if (starHovered)
-            ImGui.SetTooltip(isSaved ? "Untrack this Venue from your Favourites" : "Track this Venue in your Favourites");
+        DrawStar(venue, isSaved);
 
         // Line 2: viewer count or offline status
         bool hadViewerLine = false;
@@ -154,7 +141,7 @@ public class VenueCard : BaseCard
 
         if (!isOffline && Plugin.PartyFinderMonitor.HasListingForAddress(venue.Dj?.District, venue.Dj?.Ward, venue.Dj?.Plot))
         {
-            if (hadViewerLine) ImGui.SameLine(0, 8f);
+            if (hadViewerLine) ImGui.SameLine(0, 8f.Scaled());
             ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.85f, 1f, 0.9f));
             ImGui.TextUnformatted("[PF]");
             ImGui.PopStyleColor();
@@ -178,74 +165,222 @@ public class VenueCard : BaseCard
         {
             ImGui.Spacing();
             DrawActionBar($"offline_venue_{venue.Name}",
-                (FontAwesomeIcon.ExternalLinkAlt, "Open Venue", () =>
-                {
-                    Dalamud.Utility.Util.OpenLink(
-                        $"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}?utm_source=plugin&utm_medium=dalamud");
-                })
+                (FontAwesomeIcon.ExternalLinkAlt, "Open Venue", () => OpenVenuePage(venue))
             );
         }
         else if (showFullActions)
         {
             string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"venue_{venue.DjName}_{venue.RawAddress}",
-                (FontAwesomeIcon.Copy, "Copy Address", () =>
-                {
-                    var fullAddress = string.IsNullOrEmpty(venue.World) ? venue.RawAddress : $"{venue.World} {venue.RawAddress}";
-                    ImGui.SetClipboardText(fullAddress);
-                    if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
-                }, null),
-                (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
-                {
-                    if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
-                    _lifestream.TryGoToVenue(venue.Dj.Lifestream);
-                }, ls),
-                (FontAwesomeIcon.ExternalLinkAlt, "Watch DJ", () =>
-                {
-                    var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
-                    if (string.IsNullOrEmpty(u)) return;
-                    Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
-                        ? $"https://xivrolladeck.com/?watch={u}&utm_source=plugin&utm_medium=dalamud"
-                        : $"https://www.twitch.tv/{u}?utm_source=plugin&utm_medium=dalamud");
-                }, null),
-                (FontAwesomeIcon.AddressBook, "Save Address", () =>
-                {
-                    if (!CheckEntryData(venue)) return;
-                    if (!_lifestream.TryAddAddressBookEntry(
-                            venue.World ?? "", venue.Dj?.District ?? "",
-                            venue.Dj?.Ward?.ToString() ?? "", venue.Dj?.Plot?.ToString() ?? "",
-                            false, false, venue.Name))
-                        return;
-                    _notifications.AddNotification(new Notification
-                    {
-                        Title = "XIV Rolladeck", Content = $"Created address book entry for {venue.Name}",
-                        Type  = NotificationType.Success
-                    });
-                }, ls)
+                (FontAwesomeIcon.Copy,            "Copy Address", () => CopyAddress(venue), null),
+                (FontAwesomeIcon.ArrowRight,      "Go to Venue",  () => GoToVenue(venue),   ls),
+                (FontAwesomeIcon.ExternalLinkAlt, "Watch DJ",     () => WatchDj(venue),     null),
+                (FontAwesomeIcon.AddressBook,     "Save Address", () => SaveAddress(venue), ls)
             );
         }
         else
         {
             string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
             DrawActionBar($"tracked_venue_{venue.DjName}_{venue.RawAddress}",
-                (FontAwesomeIcon.Copy, "Copy Address", () =>
-                {
-                    var fullAddress = string.IsNullOrEmpty(venue.World) ? venue.RawAddress : $"{venue.World} {venue.RawAddress}";
-                    ImGui.SetClipboardText(fullAddress);
-                    if (_config.NotifyCopyAddress)
-                        _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
-                }, null),
-                (FontAwesomeIcon.ArrowRight, "Go to Venue", () =>
-                {
-                    if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
-                    _lifestream.TryGoToVenue(venue.Dj.Lifestream);
-                }, ls)
+                (FontAwesomeIcon.Copy,       "Copy Address", () => CopyAddress(venue), null),
+                (FontAwesomeIcon.ArrowRight, "Go to Venue",  () => GoToVenue(venue),   ls)
             );
         }
         ImGui.Unindent(BaseCard.CardPadLeft);
-        
+
         EndCard();
+    }
+
+    // ── Compact mode: one row per venue ──────────────────────────────────────
+
+    private void DrawCompactRow(Venue venue, bool isLive, bool isSaved, bool isOffline)
+    {
+        if (isOffline)
+        {
+            ImGui.PushStyleColor(ImGuiCol.Text,   new Vector4(1f, 1f, 1f, 0.7f));
+            ImGui.PushStyleColor(ImGuiCol.Button, new Vector4(0.18f, 0.18f, 0.22f, 1f));
+        }
+
+        BeginCard($"venuerow_{venue.Name}_{venue.RawAddress}", isLive, isOffline);
+
+        float h  = ImGui.GetFrameHeight();
+        float sp = 4f.Scaled();
+
+        int    iconCount = isOffline ? 1 : 3;
+        string viewers   = !isOffline && _config.ShowViewerCount && venue.Dj?.ViewerCount > 0 ? venue.Dj.ViewerCount.ToString() : "";
+        float  viewersW  = viewers.Length > 0 ? ImGui.CalcTextSize(viewers).X + sp * 2f : 0f;
+        float  rightW    = iconCount * h + (iconCount - 1) * sp + viewersW + CardPadLeft;
+        float  rightX    = ImGui.GetContentRegionMax().X - rightW;
+
+        // Status dot
+        ImGui.AlignTextToFramePadding();
+        var dot = isOffline ? new Vector4(1f, 0.25f, 0.25f, 1f) : new Vector4(0.35f, 1f, 0.5f, 1f);
+        ImGui.TextColored(dot, "●");
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip(isOffline ? "Closed" : "Open");
+        ImGui.SameLine(0, 6f.Scaled());
+
+        // Venue name (click → venue page, right-click → context menu) + star
+        ImGui.AlignTextToFramePadding();
+        ImGui.TextColored(new Vector4(0.9f, 0.8f, 1f, 1f), venue.Name);
+        if (ImGui.IsItemHovered()) ImGui.SetTooltip("Open Rolladeck profile\nRight-click for more options");
+        if (ImGui.IsItemClicked()) OpenVenuePage(venue);
+        DrawContextMenu(venue, isLive, isSaved);
+
+        ImGui.SameLine(0, 2f.Scaled());
+        DrawStar(venue, isSaved, "_row");
+
+        // [PF] badge + DJ name, truncated to the space left of the button block
+        if (!isOffline && Plugin.PartyFinderMonitor.HasListingForAddress(venue.Dj?.District, venue.Dj?.Ward, venue.Dj?.Plot))
+        {
+            ImGui.SameLine(0, 6f.Scaled());
+            ImGui.AlignTextToFramePadding();
+            ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.85f, 1f, 0.9f));
+            ImGui.TextUnformatted("[PF]");
+            ImGui.PopStyleColor();
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip("Also advertising via Party Finder");
+        }
+
+        if (!isOffline && !string.IsNullOrEmpty(venue.DjName))
+        {
+            ImGui.SameLine(0, 6f.Scaled());
+            float maxW = rightX - ImGui.GetCursorPosX() - sp;
+            if (maxW > 20f.Scaled())
+            {
+                ImGui.AlignTextToFramePadding();
+                string display = TruncateWithEllipsis($"· {venue.DjName}", maxW);
+                ImGui.TextDisabled(display);
+                if (display.EndsWith("...") && ImGui.IsItemHovered())
+                    ImGui.SetTooltip(venue.DjName);
+            }
+        }
+
+        // Right-aligned block
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(rightX);
+
+        if (viewers.Length > 0)
+        {
+            ImGui.AlignTextToFramePadding();
+            ImGui.TextDisabled(viewers);
+            if (ImGui.IsItemHovered()) ImGui.SetTooltip($"{venue.Dj!.ViewerCount} viewers");
+            ImGui.SameLine(0, sp);
+        }
+
+        if (isOffline)
+        {
+            if (IconButton(FontAwesomeIcon.ExternalLinkAlt, $"row_open_{venue.Name}_{venue.RawAddress}", "Open Venue"))
+                OpenVenuePage(venue);
+        }
+        else
+        {
+            string? ls = _lifestream.IsAvailable() ? null : "Requires Lifestream plugin";
+            if (IconButton(FontAwesomeIcon.Copy, $"row_copy_{venue.Name}_{venue.RawAddress}", "Copy Address"))
+                CopyAddress(venue);
+            ImGui.SameLine(0, sp);
+            if (IconButton(FontAwesomeIcon.ArrowRight, $"row_go_{venue.Name}_{venue.RawAddress}", "Go to Venue",
+                    string.IsNullOrWhiteSpace(venue.Dj?.Lifestream) ? "No Lifestream address" : ls))
+                GoToVenue(venue);
+            ImGui.SameLine(0, sp);
+            if (IconButton(FontAwesomeIcon.ExternalLinkAlt, $"row_watch_{venue.Name}_{venue.RawAddress}", "Watch DJ"))
+                WatchDj(venue);
+        }
+
+        EndCard();
+
+        if (isOffline)
+            ImGui.PopStyleColor(2);
+    }
+
+    // ── Shared pieces ─────────────────────────────────────────────────────────
+
+    private void DrawStar(Venue venue, bool isSaved, string idSuffix = "")
+    {
+        var starColor = isSaved
+            ? new Vector4(1f, 0.85f, 0.2f, 1f)
+            : new Vector4(1f, 1f, 1f, 0.25f);
+        ImGui.PushFont(UiBuilder.IconFont);
+        ImGui.PushStyleColor(ImGuiCol.Text, starColor);
+        ImGui.PushStyleColor(ImGuiCol.Button, Vector4.Zero);
+        ImGui.PushStyleColor(ImGuiCol.ButtonHovered, new Vector4(1f, 1f, 1f, 0.08f));
+        ImGui.PushStyleColor(ImGuiCol.ButtonActive, new Vector4(1f, 1f, 0.4f, 0.15f));
+        ImGui.PushStyleVar(ImGuiStyleVar.FramePadding, new Vector2(2f.Scaled(), 0f));
+        if (ImGui.SmallButton($"{FontAwesomeIcon.Star.ToIconString()}##track_{venue.Name}_{venue.RawAddress}{idSuffix}"))
+            _favorites.ToggleVenue(venue);
+        bool starHovered = ImGui.IsItemHovered();
+        ImGui.PopStyleVar();
+        ImGui.PopStyleColor(4);
+        ImGui.PopFont();
+        if (starHovered)
+            ImGui.SetTooltip(isSaved ? "Untrack this Venue from your Favourites" : "Track this Venue in your Favourites");
+    }
+
+    private void DrawContextMenu(Venue venue, bool isLive, bool isSaved)
+    {
+        var ctxId = $"venuectx_{venue.Name}_{venue.RawAddress}";
+        if (ImGui.IsItemClicked(ImGuiMouseButton.Right))
+            ImGui.OpenPopup(ctxId);
+        if (!ImGui.BeginPopup(ctxId)) return;
+
+        ImGui.TextDisabled(venue.Name);
+        ImGui.Separator();
+
+        bool lsAvail = _lifestream.IsAvailable();
+        if (isLive)
+        {
+            if (ImGui.MenuItem("Copy Address")) CopyAddress(venue);
+            if (ImGui.MenuItem("Go to Venue", "", false, lsAvail && !string.IsNullOrWhiteSpace(venue.Dj?.Lifestream))) GoToVenue(venue);
+            if (ImGui.MenuItem("Save Address", "", false, lsAvail)) SaveAddress(venue);
+            if (ImGui.MenuItem("Watch DJ")) WatchDj(venue);
+        }
+        if (ImGui.MenuItem("Open Venue Page")) OpenVenuePage(venue);
+        ImGui.Separator();
+        if (ImGui.MenuItem(isSaved ? "Untrack Venue" : "Track Venue")) _favorites.ToggleVenue(venue);
+
+        ImGui.EndPopup();
+    }
+
+    // ── Actions ───────────────────────────────────────────────────────────────
+
+    private void CopyAddress(Venue venue)
+    {
+        var fullAddress = string.IsNullOrEmpty(venue.World) ? venue.RawAddress : $"{venue.World} {venue.RawAddress}";
+        ImGui.SetClipboardText(fullAddress);
+        if (_config.NotifyCopyAddress)
+            _notifications.AddNotification(new Notification { Title = "XIV Rolladeck", Content = $"Copied: {fullAddress}", Type = NotificationType.Success });
+    }
+
+    private void GoToVenue(Venue venue)
+    {
+        if (venue.Dj == null || string.IsNullOrWhiteSpace(venue.Dj.Lifestream)) return;
+        _lifestream.TryGoToVenue(venue.Dj.Lifestream);
+    }
+
+    private void WatchDj(Venue venue)
+    {
+        var u = ExtractTwitchUsername(venue.Dj?.TwitchUrl);
+        if (string.IsNullOrEmpty(u)) return;
+        Dalamud.Utility.Util.OpenLink(_config.UseRolladeckWatchPage
+            ? $"https://xivrolladeck.com/?watch={u}&utm_source=plugin&utm_medium=dalamud"
+            : $"https://www.twitch.tv/{u}?utm_source=plugin&utm_medium=dalamud");
+    }
+
+    private static void OpenVenuePage(Venue venue) =>
+        Dalamud.Utility.Util.OpenLink(
+            $"https://xivrolladeck.com/venue/{Slugify(venue.Name)}-{Slugify(venue.World ?? "")}?utm_source=plugin&utm_medium=dalamud");
+
+    private void SaveAddress(Venue venue)
+    {
+        if (!CheckEntryData(venue)) return;
+        if (!_lifestream.TryAddAddressBookEntry(
+                venue.World ?? "", venue.Dj?.District ?? "",
+                venue.Dj?.Ward?.ToString() ?? "", venue.Dj?.Plot?.ToString() ?? "",
+                false, false, venue.Name))
+            return;
+        _notifications.AddNotification(new Notification
+        {
+            Title = "XIV Rolladeck", Content = $"Created address book entry for {venue.Name}",
+            Type  = NotificationType.Success
+        });
     }
 
     private bool CheckEntryData(Venue venue)

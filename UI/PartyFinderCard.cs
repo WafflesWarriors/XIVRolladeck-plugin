@@ -69,12 +69,12 @@ public class PartyFinderCard : BaseCard
             {
                 var wrap = tex.GetWrapOrEmpty();
                 if (wrap != null)
-                    DrawLogoImage(wrap.Handle, 42f);
+                    DrawLogoImage(wrap.Handle, 42f.Scaled());
             }
             else
             {
-                ImGui.Dummy(new Vector2(42f, 42f));
-                ImGui.SameLine(0, 8f);
+                ImGui.Dummy(new Vector2(42f.Scaled(), 42f.Scaled()));
+                ImGui.SameLine(0, 8f.Scaled());
             }
         }
 
@@ -89,7 +89,7 @@ public class PartyFinderCard : BaseCard
             if (ImGui.IsItemClicked() && !string.IsNullOrWhiteSpace(venue.Slug))
                 Dalamud.Utility.Util.OpenLink($"https://xivrolladeck.com/venue/{venue.Slug}?utm_source=plugin&utm_medium=dalamud");
 
-            ImGui.SameLine(0, 5f);
+            ImGui.SameLine(0, 5f.Scaled());
             ImGui.PushFont(UiBuilder.IconFont);
             ImGui.PushStyleColor(ImGuiCol.Text, ColMatched);
             ImGui.TextUnformatted(FontAwesomeIcon.CheckCircle.ToIconString());
@@ -99,7 +99,7 @@ public class PartyFinderCard : BaseCard
 
             if (venue.Verified)
             {
-                ImGui.SameLine(0, 4f);
+                ImGui.SameLine(0, 4f.Scaled());
                 ImGui.PushFont(UiBuilder.IconFont);
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.8f, 1f, 1f));
                 ImGui.TextUnformatted(FontAwesomeIcon.Star.ToIconString());
@@ -149,7 +149,7 @@ public class PartyFinderCard : BaseCard
                     isExpanded = !isExpanded;
                 }
                 if (ImGui.IsItemHovered()) ImGui.SetTooltip(isExpanded ? "Collapse" : "Show full description");
-                ImGui.SameLine(0, 4f);
+                ImGui.SameLine(0, 4f.Scaled());
             }
 
             if (isExpanded)
@@ -174,7 +174,7 @@ public class PartyFinderCard : BaseCard
                 ImGui.TextUnformatted(FontAwesomeIcon.ExternalLinkAlt.ToIconString());
                 ImGui.PopStyleColor();
                 ImGui.PopFont();
-                ImGui.SameLine(0, 4f);
+                ImGui.SameLine(0, 4f.Scaled());
                 string displayUrl = url.Length > 45 ? url[..42] + "..." : url;
                 ImGui.PushStyleColor(ImGuiCol.Text, new Vector4(0.4f, 0.75f, 1f, 1f));
                 ImGui.TextUnformatted(displayUrl);
@@ -256,16 +256,16 @@ public class PartyFinderCard : BaseCard
     {
         var pos      = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
-        const float rounding = 6f;
+        float rounding = 6f.Scaled();
 
         drawList.AddImageRounded(texture, pos, new Vector2(pos.X + size, pos.Y + size),
             new Vector2(0, 0), new Vector2(1, 1),
             ImGui.GetColorU32(new Vector4(1, 1, 1, 1)), rounding);
 
         drawList.AddRect(pos, new Vector2(pos.X + size, pos.Y + size),
-            ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.3f)), rounding, ImDrawFlags.None, 1.5f);
+            ImGui.GetColorU32(new Vector4(1f, 1f, 1f, 0.3f)), rounding, ImDrawFlags.None, 1.5f.Scaled());
 
         ImGui.Dummy(new Vector2(size, size));
-        ImGui.SameLine(0, 8f);
+        ImGui.SameLine(0, 8f.Scaled());
     }
 }

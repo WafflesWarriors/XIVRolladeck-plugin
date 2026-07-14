@@ -104,6 +104,12 @@ public class ConfigWindow : Window
         if (ImGui.Checkbox("Show viewer count on cards", ref showViewerCount))
         { _config.ShowViewerCount = showViewerCount; _plugin.SaveConfig(); }
 
+        bool showDtr = _config.ShowDtrBar;
+        if (ImGui.Checkbox("Show live DJ count in server info bar", ref showDtr))
+        { _config.ShowDtrBar = showDtr; _plugin.SaveConfig(); _plugin.UpdateDtrBar(); }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Adds a \"♪ N\" entry to the game's server info bar. Click it to open XIV Rolladeck.");
+
         bool useRolladeck = _config.UseRolladeckWatchPage;
         if (ImGui.Checkbox("Open streams via Rolladeck watch page", ref useRolladeck))
         { _config.UseRolladeckWatchPage = useRolladeck; _plugin.SaveConfig(); }
@@ -146,7 +152,7 @@ public class ConfigWindow : Window
             if (ImGui.IsItemHovered())
                 ImGui.SetTooltip("When unchecked the toast appears collapsed — click it to expand the thumbnail.");
 
-            ImGui.SetNextItemWidth(140f);
+            ImGui.SetNextItemWidth(140f.Scaled());
             var cooldown = _config.HousingCooldownMinutes;
             if (ImGui.SliderInt("Re-notify cooldown (min)", ref cooldown, 5, 120))
             { _config.HousingCooldownMinutes = cooldown; _plugin.SaveConfig(); }
@@ -181,7 +187,7 @@ public class ConfigWindow : Window
 
         if (_config.EnableAutoRefresh)
         {
-            ImGui.SetNextItemWidth(140f);
+            ImGui.SetNextItemWidth(140f.Scaled());
             var intervalMin = Math.Max(1, _config.AutoRefreshIntervalSeconds / 60);
             if (ImGui.SliderInt("Refresh interval (min)", ref intervalMin, 1, 10))
             { _config.AutoRefreshIntervalSeconds = intervalMin * 60; _plugin.SaveConfig(); }
@@ -307,13 +313,13 @@ public class ConfigWindow : Window
                 _instanceLabel = charName;
         }
 
-        ImGui.SetNextItemWidth(120f);
+        ImGui.SetNextItemWidth(120f.Scaled());
         if (ImGui.InputText("Link Code", ref _linkCodeInput, 6))
             _linkCodeInput = _linkCodeInput.ToUpperInvariant();
 
         ImGui.Spacing();
 
-        ImGui.SetNextItemWidth(220f);
+        ImGui.SetNextItemWidth(220f.Scaled());
         if (ImGui.InputText("Label for this install", ref _instanceLabel, 64))
             _labelOverridden = true;
         if (ImGui.IsItemHovered())
@@ -500,17 +506,18 @@ public class ConfigWindow : Window
             ImGui.Separator();
             ImGui.Spacing();
 
-            if (ImGui.Button("Yes, reset everything", new Vector2(160, 0)))
+            if (ImGui.Button("Yes, reset everything", new Vector2(160f.Scaled(), 0)))
             {
                 _favorites.Config.SavedDjCache.Clear();
                 _favorites.Config.SavedVenueCache.Clear();
                 _favorites.Config.TrackedDjs.Clear();
                 _favorites.Config.TrackedVenues.Clear();
                 _favorites.Config.Save();
+                _favorites.NotifyChanged();
                 ImGui.CloseCurrentPopup();
             }
             ImGui.SameLine();
-            if (ImGui.Button("Cancel", new Vector2(80, 0)))
+            if (ImGui.Button("Cancel", new Vector2(80f.Scaled(), 0)))
                 ImGui.CloseCurrentPopup();
 
             ImGui.EndPopup();

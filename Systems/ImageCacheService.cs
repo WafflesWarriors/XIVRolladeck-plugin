@@ -20,6 +20,11 @@ public sealed class ImageCacheService : IDisposable
     private readonly ConcurrentDictionary<string, ISharedImmediateTexture?> _cache = new();
     private readonly System.Collections.Generic.HashSet<string> _pending = new();
 
+    // Negative cache: cards call QueueLoad every frame, so without a backoff a
+    // permanently failing URL (404, dead host) is re-fetched in a tight loop.
+    private readonly ConcurrentDictionary<string, DateTime> _failedAt = new();
+    private static readonly TimeSpan FailureRetryDelay = TimeSpan.FromMinutes(5);
+
     private readonly string _imageDir;
     private const string FallbackBannerKey = "__fallback_banner__";
 
@@ -55,6 +60,11 @@ public sealed class ImageCacheService : IDisposable
         if (_cache.TryGetValue(key, out var existing) && existing != null)
             return;
 
+        // Back off after a failure instead of retrying every frame.
+        if (_failedAt.TryGetValue(key, out var failedAt) &&
+            DateTime.UtcNow - failedAt < FailureRetryDelay)
+            return;
+
         // Prevent spawning duplicate background tasks for the same key
         // while a load is already in flight.
         lock (_pending)
@@ -88,11 +98,13 @@ public sealed class ImageCacheService : IDisposable
 
                 ISharedImmediateTexture tex = _textures.GetFromFile(filePath);
                 _cache[key] = tex;
+                _failedAt.TryRemove(key, out _);
             }
             catch (Exception ex)
             {
                 _log.Warning($"ImageCacheService: failed to load image '{key}' from '{url}': {ex}");
                 _cache[key] = null;
+                _failedAt[key] = DateTime.UtcNow;
             }
             finally
             {

@@ -21,6 +21,20 @@ public class PartyFinderMonitor : IDisposable
     // Keyed by listing ID. Updated each time a PF refresh fires.
     private readonly ConcurrentDictionary<ulong, EnrichedPFListing> _listings = new();
 
+    // Listings are only ever removed when the same ID comes back without a venue
+    // address, so without a TTL delisted venues linger until plugin reload. Venue ads
+    // are re-broadcast while active (which refreshes ReceivedAt); anything not seen
+    // within this window is treated as delisted.
+    private static readonly TimeSpan ListingTtl = TimeSpan.FromMinutes(15);
+
+    private void PruneStale()
+    {
+        var cutoff = DateTime.UtcNow - ListingTtl;
+        foreach (var (id, entry) in _listings)
+            if (entry.ReceivedAt < cutoff)
+                _listings.TryRemove(id, out _);
+    }
+
     public IEnumerable<EnrichedPFListing> EnrichedListings =>
         _listings.Values;
 
@@ -28,12 +42,18 @@ public class PartyFinderMonitor : IDisposable
     /// Venue listings deduplicated by address — one card per distinct (district, ward, plot).
     /// Prefers the listing that has a Rolladeck match; ties broken by most-recently received.
     /// </summary>
-    public IEnumerable<EnrichedPFListing> VenueListings =>
-        _listings.Values
-            .Where(l => l.HasVenueAddress)
-            .GroupBy(l => (l.Address!.District, l.Address.Ward, l.Address.Plot))
-            .Select(g => g.FirstOrDefault(l => l.HasRolladeckMatch)
-                         ?? g.OrderByDescending(l => l.ReceivedAt).First());
+    public IEnumerable<EnrichedPFListing> VenueListings
+    {
+        get
+        {
+            PruneStale();
+            return _listings.Values
+                .Where(l => l.HasVenueAddress)
+                .GroupBy(l => (l.Address!.District, l.Address.Ward, l.Address.Plot))
+                .Select(g => g.FirstOrDefault(l => l.HasRolladeckMatch)
+                             ?? g.OrderByDescending(l => l.ReceivedAt).First());
+        }
+    }
 
     /// <summary>
     /// Returns true if any deduplicated PF venue listing matches the given housing address.
@@ -65,6 +85,8 @@ public class PartyFinderMonitor : IDisposable
 
     private void OnReceiveListing(IPartyFinderListing listing, IPartyFinderListingEventArgs args)
     {
+        PruneStale();
+
         var description = listing.Description.TextValue ?? "";
 
         if (!PartyFinderParser.TryParse(description, _directory.KnownServers,

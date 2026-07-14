@@ -18,6 +18,13 @@ public sealed class FavoritesManager
     private HashSet<string> _webDjIds = new(StringComparer.OrdinalIgnoreCase);
     private HashSet<string> _webVenueIds = new(StringComparer.OrdinalIgnoreCase);
 
+    // Bumped whenever tracked favorites change (toggle or web sync); lets the UI
+    // invalidate cached saved-tab lists without rescanning every frame.
+    public int Version { get; private set; }
+
+    /// <summary>Call after mutating favorites outside this class (e.g. debug reset).</summary>
+    public void NotifyChanged() => Version++;
+
     public FavoritesManager(Configuration config, RolladeckClient client)
     {
         _config = config;
@@ -29,12 +36,10 @@ public sealed class FavoritesManager
     public DateTime? LastSynced { get; private set; }
 
     /// <summary>
-    /// Called on startup when IsLinked. Fetches the user's web favorites and applies them.
-    /// Any locally-tracked keys are superseded — the web is the source of truth.
-    /// </summary>
-    /// <summary>
-    /// Lightweight sync — updates the in-memory ID sets only.
-    /// Called on startup and periodic refresh. No batch Firestore reads (~2 reads total).
+    /// Fetches the user's web favorites (enriched with names) and applies them:
+    /// updates the in-memory ID sets, prunes stale entries, and creates offline
+    /// stubs so the Saved tab can show all favorites by name. The web is the
+    /// source of truth. Called on startup, on link, and on periodic refresh.
     /// </summary>
     public async Task SyncFromWebAsync()
     {
@@ -97,62 +102,18 @@ public sealed class FavoritesManager
             }
         }
         _config.Save();
+        Version++;
         LastSynced = DateTime.Now;
         Plugin.Log.Debug("FavoritesManager: synced {DjCount} DJs, {VenueCount} venues from web.",
                          _webDjIds.Count, _webVenueIds.Count);
     }
 
     /// <summary>
-    /// Enriched sync — updates ID sets AND creates offline stubs so the Saved tab
-    /// immediately shows all favorites by name. Called once at link time only (~16 reads).
+    /// Sync at link time. SyncFromWebAsync already fetches enriched entries, creates
+    /// offline stubs, and prunes stale IDs — pruning is safe on a fresh link because
+    /// the web is the source of truth.
     /// </summary>
-    public async Task SyncFromWebWithStubsAsync()
-    {
-        if (!_config.IsLinked) return;
-
-        var favs = await _client.GetFavoritesAsync(_config.PluginToken!, enriched: true).ConfigureAwait(false);
-        if (favs == null)
-        {
-            Plugin.Log.Warning("FavoritesManager: failed to fetch enriched web favorites.");
-            return;
-        }
-
-        _webDjIds = new HashSet<string>(favs.Djs.Where(e => e.Id != null).Select(e => e.Id!),
-                                           StringComparer.OrdinalIgnoreCase);
-        _webVenueIds = new HashSet<string>(favs.Venues.Where(e => e.Id != null).Select(e => e.Id!),
-                                           StringComparer.OrdinalIgnoreCase);
-
-        foreach (var entry in favs.Djs)
-        {
-            if (entry.Id == null || entry.Name == null) continue;
-            if (!_config.SavedDjCache.ContainsKey(entry.Id))
-                _config.SavedDjCache[entry.Id] = new LiveDJ { DjId = entry.Id, DjName = entry.Name };
-        }
-        foreach (var entry in favs.Venues)
-        {
-            if (entry.Id == null || entry.Name == null) continue;
-            if (!_config.SavedVenueCache.ContainsKey(entry.Id))
-                _config.SavedVenueCache[entry.Id] = new Venue(entry.Name, "", new LiveDJ { VenueId = entry.Id });
-        }
-        
-        // Ensure TrackedDjs/TrackedVenues keys exist for linked entries
-        // so they behave consistently with unlinked mode
-        foreach (var id in _webDjIds)
-        {
-            if (!_config.TrackedDjs.Contains(id, StringComparer.OrdinalIgnoreCase))
-                _config.TrackedDjs.Add(id);
-        }
-        foreach (var id in _webVenueIds)
-        {
-            if (!_config.TrackedVenues.Contains(id, StringComparer.OrdinalIgnoreCase))
-                _config.TrackedVenues.Add(id);
-        }
-        _config.Save();
-
-        LastSynced = DateTime.Now;
-        Plugin.Log.Debug("FavoritesManager: enriched sync — {DjCount} DJs, {VenueCount} venues, stubs created.",
-                         _webDjIds.Count, _webVenueIds.Count);
-    }
+    public Task SyncFromWebWithStubsAsync() => SyncFromWebAsync();
 
     /// <summary>
     /// After a live DJ list refresh, update SavedDjCache for any web-favorited DJs that are
@@ -237,6 +198,7 @@ public sealed class FavoritesManager
                     _config.TrackedDjs.RemoveAll(x => string.Equals(x, legacyKey, StringComparison.OrdinalIgnoreCase));
             }
             _config.Save();
+            Version++;
 
             // Fire-and-forget web sync
             _ = _client.SyncFavoriteAsync(_config.PluginToken!, dj.DjId, adding);
@@ -286,6 +248,7 @@ public sealed class FavoritesManager
                     _config.TrackedVenues.RemoveAll(x => string.Equals(x, legacyKey, StringComparison.OrdinalIgnoreCase));
             }
             _config.Save();
+            Version++;
 
             _ = _client.SyncFavoriteAsync(_config.PluginToken!, venue.VenueId, adding);
             return;
@@ -396,6 +359,7 @@ public sealed class FavoritesManager
             _config.SavedVenueCache.Remove(key);
 
         _config.Save();
+        Version++;
     }
 
     private static string Normalize(string? value)

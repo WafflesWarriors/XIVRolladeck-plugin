@@ -31,6 +31,13 @@ public class Configuration : IPluginConfiguration
     public bool AttachToPartyFinder { get; set; } = true;
     public bool CloseWithPartyFinder { get; set; } = true;
 
+    // Server info bar (DTR) entry showing the live DJ count
+    public bool ShowDtrBar { get; set; } = true;
+
+    // Event IDs the user asked to be reminded about (~15 min before start).
+    // Entries are removed once the reminder fires or the event leaves the feed.
+    public List<string> EventReminderIds { get; set; } = new();
+
     public List<string> TrackedDjs { get; set; } = new();
     public List<string> TrackedVenues { get; set; } = new();
     public bool DebugNotifications { get; set; } = false;
