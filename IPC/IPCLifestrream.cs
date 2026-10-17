@@ -330,7 +330,15 @@ public sealed class IPCLifestream
             return null;
         }
 
-        return GetNamedAddressBookFolder(lifestreamAssembly, folders, desiredName) ?? newFolder;
+        var resolved = GetNamedAddressBookFolder(lifestreamAssembly, folders, desiredName);
+        if (resolved != null) return resolved;
+
+        // The file system should have registered the new folder in Lifestream's config list.
+        // If it didn't, entries added to a detached folder would never be saved — so make sure
+        // it's actually in the list before handing it back.
+        if (!folders.Contains(newFolder))
+            folders.Add(newFolder);
+        return newFolder;
     }
 
     private object? GetNamedAddressBookFolder(Assembly lifestreamAssembly, IList folders, string desiredName)
@@ -347,13 +355,27 @@ public sealed class IPCLifestream
         return null;
     }
 
+    /// <summary>
+    /// Resolves Lifestream's static AddressBookFileSystemManager singleton. Lifestream 2.6.x
+    /// exposes it as a public static auto-property; older builds (and its public GitHub
+    /// source) use a public static field — a GetField-only lookup silently returns null on
+    /// 2.6.x, which broke "Save Address". Try the property first, then the field.
+    /// </summary>
+    private static object? GetAddressBookFileSystemManager(Assembly lifestreamAssembly)
+    {
+        var serviceType = lifestreamAssembly.GetType("Lifestream.Services.Service");
+        if (serviceType == null) return null;
+
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        return serviceType.GetProperty("AddressBookFileSystemManager", flags)?.GetValue(null)
+            ?? serviceType.GetField("AddressBookFileSystemManager", flags)?.GetValue(null);
+    }
+
     private string? TryGetAddressBookFolderName(Assembly lifestreamAssembly, object folder)
     {
         try
         {
-            var serviceType = lifestreamAssembly.GetType("Lifestream.Services.Service");
-            var managerField = serviceType?.GetField("AddressBookFileSystemManager", BindingFlags.Static | BindingFlags.Public);
-            var manager = managerField?.GetValue(null);
+            var manager = GetAddressBookFileSystemManager(lifestreamAssembly);
             if (manager == null) return null;
 
             var fileSystemField = manager.GetType().GetField("FileSystem", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
@@ -387,12 +409,10 @@ public sealed class IPCLifestream
     {
         try
         {
-            var serviceType = lifestreamAssembly.GetType("Lifestream.Services.Service");
-            var managerField = serviceType?.GetField("AddressBookFileSystemManager", BindingFlags.Static | BindingFlags.Public);
-            var manager = managerField?.GetValue(null);
+            var manager = GetAddressBookFileSystemManager(lifestreamAssembly);
             if (manager == null)
             {
-                _log.Warning("Failed to resolve Lifestream AddressBookFileSystemManager");
+                _log.Warning($"Failed to resolve Lifestream AddressBookFileSystemManager (Lifestream {lifestreamAssembly.GetName().Version})");
                 return false;
             }
 
@@ -413,8 +433,15 @@ public sealed class IPCLifestream
                 return false;
             }
 
-            var args = new object?[] { folder, desiredName, null };
-            create.Invoke(fileSystem, args);
+            var args   = new object?[] { folder, desiredName, null };
+            var result = create.Invoke(fileSystem, args);
+
+            // Create(item, name, out error): don't report success if Lifestream rejected it.
+            if (result is false || (args[2] is string err && err.Length > 0))
+            {
+                _log.Warning($"Lifestream refused to create address book folder '{desiredName}': {args[2] ?? "(no error text)"}");
+                return false;
+            }
 
             return true;
         }
