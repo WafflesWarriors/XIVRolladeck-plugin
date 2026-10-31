@@ -658,7 +658,7 @@ public class ConfigWindow : Window
                     LocationType = "housing",
                     District    = hd.InHousing ? hd.DistrictName : "Goblet",
                     Ward        = hd.InHousing ? hd.RawWard + 1  : 7,
-                    Plot        = hd.InHousing ? hd.RawPlot + 1  : 35,
+                    PlotText    = (hd.InHousing ? hd.RawPlot + 1 : 35).ToString(),
                     Server      = hd.InHousing ? hd.PlayerWorld  : "Exodus",
                     DataCenter  = hd.InHousing ? hd.PlayerDC     : "Primal",
                     Region      = "NA",

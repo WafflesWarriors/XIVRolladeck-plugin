@@ -79,10 +79,38 @@ public class RolladeckEvent
     [JsonProperty("locationType")] public string? LocationType { get; set; }
     [JsonProperty("district")]     public string? District     { get; set; }
     [JsonProperty("ward")]         public int?    Ward         { get; set; }
-    [JsonProperty("plot")]         public int?    Plot         { get; set; }
+
+    // Event plots aren't always numbers: the API also sends "main" (plots 1–30) or "sub"
+    // (plots 31–60) when an event covers a whole division. Binding this to an int? made
+    // the entire live-DJ response fail to parse. Keep the raw text and derive from it.
+    [JsonProperty("plot")]         public string? PlotText     { get; set; }
+
     [JsonProperty("server")]       public string? Server       { get; set; }
     [JsonProperty("dataCenter")]   public string? DataCenter   { get; set; }
     [JsonProperty("region")]       public string? Region       { get; set; }
+
+    /// <summary>Numeric plot, or null for "main"/"sub"/empty.</summary>
+    [JsonIgnore] public int? Plot => int.TryParse(PlotText, out var p) ? p : null;
+
+    /// <summary>
+    /// Plot to pass to Lifestream, mirroring the website: a number as-is, "sub" → 31
+    /// (first sub-division plot), "main" or empty → 1.
+    /// </summary>
+    [JsonIgnore] public int LifestreamPlot => PlotText?.Trim().ToLowerInvariant() switch
+    {
+        "sub"  => 31,
+        "main" => 1,
+        _      => Plot ?? 1
+    };
+
+    /// <summary>"Plot 12", "Sub-Division", "Main Division", or null when no plot is set.</summary>
+    [JsonIgnore] public string? PlotLabel => PlotText?.Trim().ToLowerInvariant() switch
+    {
+        null or "" => null,
+        "sub"      => "Sub-Division",
+        "main"     => "Main Division",
+        _          => Plot != null ? $"Plot {Plot}" : null
+    };
 
     // Helpers — classify using local time after deserialization
     [JsonIgnore] public bool IsActiveNow =>
@@ -97,8 +125,8 @@ public class RolladeckEvent
     /// Formatted address string for display, matching the LiveDJ address style.
     /// </summary>
     [JsonIgnore] public string? FormattedAddress =>
-        LocationType == "housing" && District != null && Ward != null && Plot != null
-            ? $"{District}, Ward {Ward}, Plot {Plot}"
+        LocationType == "housing" && District != null && Ward != null
+            ? PlotLabel != null ? $"{District}, Ward {Ward}, {PlotLabel}" : $"{District}, Ward {Ward}"
             : null;
 }
 

@@ -967,12 +967,61 @@ public class MainWindow : Window, IDisposable
 
         if ((submitted || clicked) && !string.IsNullOrWhiteSpace(_addDjName))
         {
-            var stub = new LiveDJ { DjName = _addDjName.Trim() };
-            if (!_favorites.IsTracked(stub))
-                _favorites.ToggleDj(stub);
+            AddDjByName(_addDjName);
             _addDjName = "";
         }
+
+        // There's no "all DJs" directory API (unlike venues) — only currently-live
+        // DJs are exposed. Suggestions are drawn instead from every DJ name the
+        // plugin has actually seen: live, previously saved, or in an event lineup.
+        if (_addDjName.Length >= 2)
+        {
+            var matches = GetKnownDjCandidates()
+                .Where(dj => dj.DjName.Contains(_addDjName, StringComparison.OrdinalIgnoreCase))
+                .DistinctBy(dj => dj.DjName, StringComparer.OrdinalIgnoreCase)
+                .Take(8)
+                .ToList();
+
+            if (matches.Count == 0)
+            {
+                ImGui.TextDisabled("  No known matches — press Enter or + to add anyway");
+            }
+            else
+            {
+                foreach (var dj in matches)
+                {
+                    var label = string.IsNullOrEmpty(dj.VenueName) ? dj.DjName : $"{dj.DjName}  ({dj.VenueName})";
+                    if (ImGui.Selectable($"  {label}##addDj_{dj.DjName}"))
+                    {
+                        if (!_favorites.IsTracked(dj))
+                            _favorites.ToggleDj(dj);
+                        _addDjName = "";
+                    }
+                }
+            }
+        }
         ImGui.Spacing();
+    }
+
+    private void AddDjByName(string name)
+    {
+        // Prefer a known DJ object (avatar, twitch URL, etc.) over a bare stub
+        // when the typed name exactly matches one we've already seen.
+        var known = GetKnownDjCandidates()
+            .FirstOrDefault(dj => string.Equals(dj.DjName, name.Trim(), StringComparison.OrdinalIgnoreCase));
+        var dj = known ?? new LiveDJ { DjName = name.Trim() };
+        if (!_favorites.IsTracked(dj))
+            _favorites.ToggleDj(dj);
+    }
+
+    private System.Collections.Generic.IEnumerable<LiveDJ> GetKnownDjCandidates()
+    {
+        foreach (var dj in _refresh.AllDJs) yield return dj;
+        foreach (var dj in _favorites.SavedDjCache.Values) yield return dj;
+        foreach (var ev in _refresh.AllEvents)
+            foreach (var entry in ev.Lineup)
+                if (!string.IsNullOrWhiteSpace(entry.DjName))
+                    yield return new LiveDJ { DjName = entry.DjName, DjId = entry.DjId };
     }
 
     /// <summary>
