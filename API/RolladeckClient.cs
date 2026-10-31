@@ -28,6 +28,21 @@ public class RolladeckClient : IDisposable
         _httpClient.Timeout = TimeSpan.FromSeconds(10);
     }
 
+    /// <summary>
+    /// Lenient parsing for the public feeds: if one field has an unexpected type or value
+    /// (e.g. an event plot of "sub" where a number was expected), skip just that field and
+    /// log it rather than throwing — otherwise a single odd value empties the whole list.
+    /// </summary>
+    private static JsonSerializerSettings LenientSettings(string feed) => new()
+    {
+        Error = (_, e) =>
+        {
+            Plugin.Log.Warning("[{Feed}] Skipped unreadable field {Path}: {Message}",
+                feed, e.ErrorContext.Path ?? "?", e.ErrorContext.Error.Message);
+            e.ErrorContext.Handled = true;
+        }
+    };
+
     // ── Live DJ feed ──────────────────────────────────────────────────────
 
     public async Task<LiveDJsResponse?> GetLiveDJsAsync()
@@ -37,7 +52,7 @@ public class RolladeckClient : IDisposable
             using var response = await _httpClient.GetAsync(LiveDJsUrl).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<LiveDJsResponse>(json);
+            return JsonConvert.DeserializeObject<LiveDJsResponse>(json, LenientSettings("LiveDJs"));
         }
         catch (Exception ex)
         {
@@ -55,7 +70,7 @@ public class RolladeckClient : IDisposable
             using var response = await _httpClient.GetAsync(VenuesUrl).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var json = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
-            return JsonConvert.DeserializeObject<VenuesResponse>(json);
+            return JsonConvert.DeserializeObject<VenuesResponse>(json, LenientSettings("Venues"));
         }
         catch (Exception ex)
         {

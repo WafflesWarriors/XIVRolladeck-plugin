@@ -175,8 +175,7 @@ public class EventCard : BaseCard
         bool hasLocation = ev.LocationType == "housing" &&
                            !string.IsNullOrEmpty(ev.Server) &&
                            ev.Ward    != null &&
-                           ev.Plot    != null &&
-                           !string.IsNullOrEmpty(ev.District);
+                           !string.IsNullOrEmpty(ev.District);   // plot optional: events can cover a whole division
 
         bool hasDj = liveDj != null;
 
@@ -193,7 +192,7 @@ public class EventCard : BaseCard
                         { Title = "XIV Rolladeck", Content = $"Copied: {full}", Type = NotificationType.Success });
             }, null));
 
-            var lifestreamCmd = $"{ev.Server} {ev.District} {ev.Ward} {ev.Plot}";
+            var lifestreamCmd = $"{ev.Server} {ev.District} {ev.Ward} {ev.LifestreamPlot}";
             actions.Add((FontAwesomeIcon.ArrowRight, "Go to Event", () =>
             {
                 _lifestream.TryExecuteCommand(lifestreamCmd);
