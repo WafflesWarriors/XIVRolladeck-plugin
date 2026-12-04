@@ -19,6 +19,7 @@ public class VenueDirectoryService : IDisposable
 
     private List<VenueInfo>  _venues       = new();
     private HashSet<string>  _knownServers = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, VenueInfo> _byId = new(StringComparer.OrdinalIgnoreCase);
     private DateTime         _lastFetch    = DateTime.MinValue;
 
     private static readonly TimeSpan VenueCacheDuration = TimeSpan.FromHours(1);
@@ -28,6 +29,10 @@ public class VenueDirectoryService : IDisposable
     public IReadOnlyCollection<string>   KnownServers => _knownServers;
     public bool                          IsLoaded     => _venues.Count > 0;
     public DateTime                      LastUpdated  => _lastFetch;
+
+    /// <summary>Looks a venue up by its Firestore ID, with or without the "venue-" prefix.</summary>
+    public VenueInfo? FindById(string? id) =>
+        string.IsNullOrWhiteSpace(id) ? null : _byId.TryGetValue(VenueEnricher.NormalizeId(id), out var v) ? v : null;
 
     // Exposed for PartyFinderParser — backed by persisted config so they survive restarts
     public IReadOnlyDictionary<string, string> ServerAbbreviations     => _config.CachedServerAbbreviations;
@@ -55,6 +60,10 @@ public class VenueDirectoryService : IDisposable
         _knownServers = new HashSet<string>(
             _venues.Select(v => v.Server).Where(s => !string.IsNullOrWhiteSpace(s))!,
             StringComparer.OrdinalIgnoreCase);
+        var byId = new Dictionary<string, VenueInfo>(StringComparer.OrdinalIgnoreCase);
+        foreach (var v in _venues)
+            if (!string.IsNullOrWhiteSpace(v.Id)) byId[VenueEnricher.NormalizeId(v.Id)] = v;
+        _byId = byId;
         _lastFetch = DateTime.UtcNow;
 
         Plugin.Log.Information(

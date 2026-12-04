@@ -44,6 +44,25 @@ public sealed class ImageCacheService : IDisposable
         Directory.CreateDirectory(_imageDir);
     }
 
+    public const string SiteLogoKey = "__rolladeck_logo__";
+    public const string SiteLogoUrl = "https://xivrolladeck.com/images/XIVRolladeckLogo.png";
+
+    /// <summary>
+    /// Texture for a venue/event logo. When there is no logo URL it falls back to the Rolladeck
+    /// logo (the same fallback the live API uses), so rows never show an empty box.
+    /// Queues the load as needed; returns null until the image is ready.
+    /// </summary>
+    public ISharedImmediateTexture? GetLogoOrFallback(string? url, string key)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            QueueLoad(SiteLogoUrl, SiteLogoKey);
+            return GetCached(SiteLogoKey);
+        }
+        QueueLoad(url, key);
+        return GetCached(key);
+    }
+
     public ISharedImmediateTexture? GetCached(string key)
     {
         _cache.TryGetValue(key, out var tex);

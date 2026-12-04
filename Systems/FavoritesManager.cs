@@ -25,6 +25,30 @@ public sealed class FavoritesManager
     /// <summary>Call after mutating favorites outside this class (e.g. debug reset).</summary>
     public void NotifyChanged() => Version++;
 
+    /// <summary>
+    /// Completes saved venues that only have a name and ID (favourites synced from the website
+    /// and never seen live) from the venue directory: logo, banner, world, address, Lifestream.
+    /// Safe to call repeatedly and from any thread — entries are updated in place, never
+    /// replaced, so the UI can keep enumerating the cache. Whichever of "directory loaded" and
+    /// "favourites synced" finishes second does the work.
+    /// </summary>
+    public void EnrichFromDirectory(VenueDirectoryService? directory)
+    {
+        if (directory == null || !directory.IsLoaded) return;
+
+        int changed = 0;
+        foreach (var venue in SavedVenueCache.Values.ToList())
+        {
+            var info = directory.FindById(venue.Dj?.VenueId);
+            if (info != null && VenueEnricher.Fill(venue, info)) changed++;
+        }
+
+        if (changed == 0) return;
+        _config.Save();
+        Version++;
+        Plugin.Log.Debug("FavoritesManager: completed {Count} saved venue(s) from the venue directory.", changed);
+    }
+
     public FavoritesManager(Configuration config, RolladeckClient client)
     {
         _config = config;
@@ -101,6 +125,22 @@ public sealed class FavoritesManager
                 _config.SavedVenueCache[entry.Id] = new Venue(entry.Name, "", new LiveDJ { VenueId = entry.Id });
             }
         }
+        // Drop saved venues that are no longer favourites. The web is the source of truth when
+        // linked, and every real favourite now has a "venue-…" stub (created above), so anything
+        // else in the cache is a leftover — typically copies keyed by the numeric IDs the API used
+        // before the "venue-" prefix, which the prune above only matches by prefix. They would
+        // otherwise show up in Fav Venues forever as duplicate, untracked rows.
+        var leftovers = _config.SavedVenueCache
+            .Where(kv => !IsTracked(kv.Value))
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (var key in leftovers)
+            _config.SavedVenueCache.Remove(key);
+        if (leftovers.Count > 0)
+            Plugin.Log.Information("FavoritesManager: removed {Count} saved venue(s) that are no longer favourites: {Keys}",
+                                   leftovers.Count, string.Join(", ", leftovers));
+
+        EnrichFromDirectory(Plugin.VenueDirectory);
         _config.Save();
         Version++;
         LastSynced = DateTime.Now;
