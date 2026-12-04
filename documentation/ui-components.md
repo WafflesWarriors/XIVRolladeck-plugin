@@ -2,126 +2,63 @@
 
 All UI uses Dalamud's ImGui bindings. Windows inherit from `Dalamud.Interface.Windowing.Window`.
 
----
-
-## BaseCard
-
-**File:** `UI/BaseCard.cs`
-
-Abstract base class for DJ and venue cards. Handles the card frame, banner image, action button bar, and text utilities. Never instantiated directly.
-
-### Card Rendering Model
-
-Cards use **ImGui draw channel splitting** to layer backgrounds behind content:
-
-```
-Channel 0 (drawn last, appears first visually): card background rect + border
-Channel 1 (drawn first, appears on top):        all content (text, buttons, images)
-```
-
-This works because the card's height isn't known until the content is laid out. The background rect is drawn after measurement but appears behind everything.
-
-### Key Methods
-
-**`BeginCard(id, isLive, isOffline)`**
-Opens the card group. Call this before drawing any card content.
-- Splits draw channels
-- Stores cursor position as `_cardStart`
-- Returns false if the card should be skipped
-
-**`EndCard()`**
-Closes the card group. Call after all content is drawn.
-- Measures final card width and stores as `_cardWidth` (used by next frame's banner)
-- Draws background rect on channel 0
-- Merges channels
-
-**`DrawBanner(tex, isLive)`**
-Draws a 3:1 aspect-ratio banner. Call **before** `BeginCard()` — banners sit above the card frame.
-- Crops the bottom third of a 2:1 source image to get a letterbox effect
-- Applies a desaturation tint if `isLive = false`
-- Returns the banner's screen rect (used to position the avatar/logo over it)
-
-**`DrawActionBar(idPrefix, actions)`**
-Draws a row of icon + label buttons.
-```csharp
-DrawActionBar("dj_123", new[] {
-    (FontAwesomeIcon.MapMarker, "Save Address", () => DoSave()),
-    (FontAwesomeIcon.Video,     "Watch DJ",     () => OpenStream()),
-});
-```
-Buttons are left-aligned with FontAwesome icons. Each button calls its callback on click.
-
-**`TruncateWithEllipsis(text, maxWidth)`**
-Binary-searches the string to find the longest prefix that fits within `maxWidth` pixels, appending "…". Used for DJ/venue names that may overflow card width.
-
-### Constants
-| Constant | Value | Purpose |
-|----------|-------|---------|
-| `CardPadLeft` | `8f` | Left padding inside card |
-| `MinCardWidth` | `390f` | Minimum card width |
-| `CardBg` | `(0.11, 0.11, 0.15, 1.0)` | Background colour |
-| `CardBgOffline` | `(0.08, 0.08, 0.10, 1.0)` | Offline background |
-| `CardBorderLive` | purple `(0.55, 0.30, 0.90)` | Default live border |
+The look is flat and near-black with Rolladeck pink as the single accent colour. Everything that draws pixels sizes itself through `Ui.Scale(...)` or ImGui metrics (`GetFrameHeight()`, `CalcTextSize()`), so the layout holds at any Dalamud UI scale. Buttons are always sized from the frame height instead of guessed pixel widths.
 
 ---
 
-## DJCard
+## Ui
 
-**File:** `UI/DJCard.cs` — extends `BaseCard`
+**File:** `UI/Ui.cs`
 
-Renders individual DJ cards. Two entry points:
+Shared theme and small widgets.
 
-| Method | Context | Action Buttons |
-|--------|---------|----------------|
-| `Draw(dj)` | Live DJs tab | Full set |
-| `DrawTracked(dj, isOffline)` | Saved DJs tab | Reduced set |
+| Member | Purpose |
+|--------|---------|
+| Palette (`Accent`, `Text`, `TextDim`, `Green`, `Red`, `Gold`, …) | The only place colours are defined |
+| `PushTheme()` | Pushes ~40 `ImGuiCol` colours; called from `PreDraw`, popped in `PostDraw` by both windows |
+| `SectionHeader(title, dimSuffix)` | Accent title + thin separator |
+| `FlatIconButton(...)` | Square, transparent icon button with tooltip and optional disabled reason |
+| `SidebarButton(...)` | Icon sidebar button: selected tint, accent bar, optional count badge |
+| `Avatar` / `Logo` / `TooltipImage` | Circular avatar, rounded logo, banner inside a tooltip (keeps its aspect ratio) |
+| `TextCell`, `TextCellRight`, `CenterInRow` | Vertically centred, truncating table-cell text |
+| `GroupRow`, `NoteRow`, `EmptyState` | Group headers inside tables and empty/loading states |
 
-Both delegate to `DrawInternal()` with context flags.
+### RowScope
 
-### Border Colour Priority (live DJs)
-Evaluated in order — first match wins:
+Per-row interaction state for the table lists. `Begin()` lays a full-row `Selectable` (`SpanAllColumns | AllowItemOverlap`) under the cells so the whole row highlights, is clickable, and takes a right-click menu, while the icon buttons drawn on top still get their own clicks.
 
-1. 🔴 **Red** — DJ is in the Saved DJs tab (`isSavedTab`)
-2. 🟡 **Gold** — DJ is in user's tracked favourites (`isSaved`)
-3. 🟣 **Purple** — DJ is performing at a venue the user has tracked (`isSavedVenue`)
-4. ⚪ **White static** — live, not saved in any way
-5. **Dim static** — offline
-
-Live borders **pulse** using `ImGui.GetTime()` to animate opacity.
-
-### Action Button Sets
-
-**Full (live, from Live DJs tab):**
-- Save Address *(requires Lifestream)*
-- Go to Venue *(requires Lifestream)*
-- Watch DJ
-- Open Address Book *(requires Lifestream)*
-
-**Tracked (from Saved DJs tab, live):**
-- Save Address *(requires Lifestream)*
-- Go to Venue *(requires Lifestream)*
-
-**Offline (from Saved DJs tab, offline):**
-- Open Stream
+- `RowScope.Button(...)` records that a button is hovered, so the row tooltip stays quiet and a click on a *disabled* button doesn't fall through to the row.
+- `RowScope.Claim()` does the same for inline badges that show their own tooltip.
+- A row click is acted on **after** the row's buttons are drawn: `if (row.Clicked && !row.ButtonHovered)`.
 
 ---
 
-## VenueCard
+## RowActions
 
-**File:** `UI/VenueCard.cs` — extends `BaseCard`
+**File:** `UI/RowActions.cs`
 
-Mirrors DJCard in structure. Key differences:
+Every row action in one place — copy address, go to venue, watch, save address, open profile/venue pages, event reminders, and the Party Finder copy/go/save/submit actions. The table buttons and the right-click menus call the same methods, so they cannot drift apart.
 
-- **Logo shape:** square with rounded corners (vs. DJ's circular avatar)
-- **Banner fallback:** uses `ImageCacheService.GetFallbackBanner()` if the venue has no banner
-- **Offline action:** "Open Venue" links to the Rolladeck website profile rather than a stream
+---
 
-### Border Colour Priority (live venues)
+## Lists
 
-1. 🔴 **Red** — venue is in the Saved Venues tab (`isSavedTab`)
-2. 🟡 **Gold** — venue is in tracked favourites (`isSaved`)
-3. ⚪ **White static** — live but not saved
-4. **Dim static** — offline
+**Folder:** `UI/Lists/`
+
+Each list is an ImGui table (`RowBg | BordersInnerH | ScrollY | SizingStretchProp | NoSavedSettings`) with a frozen header row.
+
+| List | Columns | Notes |
+|------|---------|-------|
+| `DjList` | ★, DJ (avatar + name), Venue, World, Viewers, actions | Optional second "Offline" group (used by Fav DJs) |
+| `VenueList` | ★, Venue (logo + name + `PF` badge), DJ, World, Viewers, actions | Optional second "Closed" group (used by Fav Venues) |
+| `EventList` | When, Event (logo + name + badges), Venue, Address, World, actions | "Happening now" / "Coming up" groups; reminder bell |
+| `PartyFinderList` | Status, Venue, Address, World, Description, actions | "Likely open now" / "Upcoming / unconfirmed" groups; matched venues first |
+
+Behaviour shared by all four:
+- **Responsive columns** — narrower columns (venue/DJ, world, description) are hidden below width thresholds via `TableSetColumnEnabled`, so the table stays readable when docked beside Party Finder.
+- **Hover tooltip** — banner, details and the full text. Banners are only requested on first hover, not for every row.
+- **Click** opens the profile/venue page; **right-click** opens a context menu.
+- Rows get a unique ID from `PushID`, so identical labels in different rows never collide.
 
 ---
 
@@ -129,45 +66,52 @@ Mirrors DJCard in structure. Key differences:
 
 **File:** `UI/MainWindow.cs`
 
-The main plugin window. Manages the header, status bar, tab bar, and delegates all card rendering to `DJCard` and `VenueCard`.
-
-### Layout Structure
-
 ```
-┌─────────────────────────────────┐
-│  [Logo]  XIV ROLLADECK          │
-│  [Search________________] [⟳]  │  ← DrawHeader()
-├─────────────────────────────────┤
-│  Updated 2m ago        [Aether▾]│  ← DrawStatus()
-├─────────────────────────────────┤
-│  Live DJs | Live Venues | Saved │  ← Tab bar
-│  ┌────────┐ ┌────────┐          │
-│  │ Card   │ │ Card   │          │  ← 2-column layout
-│  └────────┘ └────────┘          │
-└─────────────────────────────────┘
+┌──┬─────────────────────────────────────────────┐
+│▣ │ ● 54 DJs live · 31 venues open · 1 event     │  ← status header (dot = fresh / stale / error)
+│  │                              Updated 2m ago  │
+│  ├─────────────────────────────────────────────┤
+│▶ │ Live DJs — 54                                │  ← section header
+│⌂ │ [Search…________________] [All DCs] [⇅]      │  ← toolbar
+│▦ │ ★ DJ            Venue       Viewers  ⧉➜▶💾   │
+│☰ │ ★ ◉ Zapper      Celestial     101    ⧉➜▶💾   │  ← table
+│★ │ …                                            │
+│♥ │                                              │
+│  │                                              │
+│⟳ │                                              │  ← refresh / address book / settings
+│▤ │                                              │
+│⚙ │                                              │
+└──┴─────────────────────────────────────────────┘
 ```
+
+The 40px sidebar holds the logo (opens xivrolladeck.com), the six tabs with count badges, and Refresh, Lifestream address book and Settings pinned to the bottom.
 
 ### Tabs
 
-| Tab | Source data | Sort options |
-|-----|-------------|--------------|
-| Live DJs | `RefreshController.CurrentDJs` | Random, Viewers, A–Z, DataCenter |
-| Open Venues | `RefreshController.CurrentVenues` | Random, A–Z, DataCenter |
-| Saved DJs | `FavoritesManager.GetTrackedLiveDjs()` + cache | Same |
-| Saved Venues | `FavoritesManager.GetTrackedLiveVenues()` + cache | Same |
+| Tab | Source data | Toolbar |
+|-----|-------------|---------|
+| Live DJs | `RefreshController.CurrentDJs` | search, DC filter, sort |
+| Open Venues | `RefreshController.CurrentVenues` | search, DC filter, sort |
+| Events | `RefreshController.CurrentEvents` | search, DC filter |
+| Party Finder | `PartyFinderMonitor.VenueListings` (minus venues already open) | — |
+| Fav DJs / Saved DJs | `FavoritesManager` + cache | add-by-name box, sort |
+| Fav Venues / Saved Venues | `FavoritesManager` + cache | add-from-directory box, sort |
 
-### Saved Tab Layout
+The Fav tabs ignore the search box and DC filter on purpose: a favourite streaming on a filtered-out DC is still live. They use the unfiltered `RefreshController.AllDJs` / `AllVenues`.
 
-Saved tabs split vertically:
-- **Top section** (`height: -475f`): live saved items — fills all space minus reserve
-- **Bottom section** (`height: 420px`): offline items — fixed ~1.5 card heights, shows one full card + peek at next
+### Header
 
-When no saved items are live, the offline section expands to fill the full height.
+- Dot: green when fresh, gold while loading or when the data is more than twice the refresh interval old, red when the last fetch failed.
+- "Refresh failed" appears when `RefreshController.LastError` is set; `LastUpdated` is only advanced on a successful fetch, so "Updated just now" is never shown after a failure.
+- A dim line appears when a search or DC filter is active, with how many DJs are shown.
 
 ### Search & Filter
-- Search term is applied in `RefreshController.PerformRefresh()` — not in the UI
-- Changing the search box value calls `ForceRefresh()` to immediately apply it
-- DataCenter quick filter lives in the status bar and also calls `ForceRefresh()` on change
+- Search is global (`Configuration.SearchTerm`) and debounced by 250ms before re-filtering.
+- The DC filter button opens a Region/DC popup; both call `RefreshController.ReprocessCurrentData()`.
+- Sorted lists are cached per data/favourites version, sort mode (and player location for Nearest to me), so nothing is re-sorted every frame.
+
+### Party Finder docking
+When `AttachToPartyFinder` is on, the window positions itself beside the Party Finder window and matches its height (`PreDraw`). Unchanged by the UI rewrite.
 
 ---
 
@@ -175,34 +119,27 @@ When no saved items are live, the offline section expands to fill the full heigh
 
 **File:** `UI/ConfigWindow.cs`
 
-Settings window, opened via `/xlsettings` or the Config button in the main window header.
+Settings window, opened from the sidebar cog in the main window or the Dalamud plugin settings. It uses the same theme and a left icon sidebar.
 
 ### Tabs
 
 **General**
-- Show window on login
-- Show viewer count on cards
-- Use Rolladeck watch page vs direct Twitch URL
-- Notification toggles (DJ live, Venue live, Copy Address toast)
-- Auto-refresh toggle and interval slider (30–600 seconds)
+- Show window on login, show viewer counts, server info bar entry, Rolladeck watch page vs direct Twitch
+- Notification toggles (DJ live, venue live, copy-address toast)
+- Venue detection, Party Finder attach, auto-refresh interval
 
 **Filters**
-- Default sort mode (Random / Viewers / A–Z / DataCenter)
+- Default sort mode
 - Location filter cascade: Region → DataCenter → World
-- Each selection resets dependent dropdowns and triggers `ForceRefresh()`
+
+**Account** *(only while account linking is enabled via `/rolladeck beta`)*
+- Link code, instance label, sync now, unlink
 
 **Debug**
-- Enable debug notification logging
-- Send test notification button
-- Simulate DJ/Venue live buttons
-- Cache statistics (count, memory usage estimate)
-- Full cache reset
-- Tracked keys dump (shows all tracked DJ and venue key strings)
-- Venue matching debug (shows which DJs mapped to which venues on last refresh)
+- Notification debug logging, test notifications, cache reset
+- Tracked keys dump, venue-detection state, debug DJ and event injection
 
 **About**
-- Plugin name + description
-- Link to xivrolladeck.com
-- Version from plugin manifest
+- Plugin name + description, link to xivrolladeck.com, version from the plugin manifest
 
-All changes auto-save via `Plugin.SaveConfig()` on the next frame.
+All changes save via `Plugin.SaveConfig()` immediately.

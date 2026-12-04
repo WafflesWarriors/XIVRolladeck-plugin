@@ -26,6 +26,8 @@ public class Configuration : IPluginConfiguration
     public DjSortMode DefaultVenueSortMode { get; set; } = DjSortMode.Random;
     public DjSortMode DefaultSavedDjSortMode { get; set; } = DjSortMode.Random;
     public DjSortMode DefaultSavedVenueSortMode { get; set; } = DjSortMode.Random;
+    // Legacy: the card/compact toggle was removed in the table UI rewrite. Kept only so existing
+    // config files keep loading cleanly; nothing reads it any more.
     public ViewMode CardViewMode { get; set; } = ViewMode.Card;
 
     public bool AttachToPartyFinder { get; set; } = true;

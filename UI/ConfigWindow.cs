@@ -1,4 +1,7 @@
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface;
+using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 using System;
 using System.Collections.Generic;
@@ -45,30 +48,84 @@ public class ConfigWindow : Window
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(400, 320),
+            MinimumSize = new Vector2(420, 360),
             MaximumSize = new Vector2(1000, 800)
         };
+        Size = new Vector2(560, 480);
+        SizeCondition = ImGuiCond.FirstUseEver;
+    }
+
+    private enum ConfigTab { General, Filters, Account, Debug, About }
+
+    private ConfigTab _tab = ConfigTab.General;
+    private int _pushedColors;
+
+    public override void PreDraw() => _pushedColors = Ui.PushTheme();
+
+    public override void PostDraw()
+    {
+        if (_pushedColors > 0) ImGui.PopStyleColor(_pushedColors);
+        _pushedColors = 0;
     }
 
     public override void Draw()
     {
         DrawPluginDependencies();
-
-        ImGui.Spacing();
         ImGui.Separator();
-        ImGui.Spacing();
 
-        if (ImGui.BeginTabBar("ConfigTabs"))
+        // The Account tab only exists while account linking is enabled.
+        if (_tab == ConfigTab.Account && !_config.EnableAccountLinking)
+            _tab = ConfigTab.General;
+
+        var   avail    = ImGui.GetContentRegionAvail();
+        float sidebarW = Ui.Scale(40f);
+
+        using (ImRaii.PushColor(ImGuiCol.ChildBg, Ui.SidebarBg))
+        using (ImRaii.PushStyle(ImGuiStyleVar.ChildRounding, Ui.Scale(4f)))
+        using (var side = ImRaii.Child("##cfgSidebar", new Vector2(sidebarW, avail.Y), false, ImGuiWindowFlags.NoScrollbar))
         {
-            if (ImGui.BeginTabItem("General")) { DrawGeneralTab(); ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("Filters")) { DrawFiltersTab(); ImGui.EndTabItem(); }
-            if (_config.EnableAccountLinking)
+            if (side) DrawSidebar(sidebarW);
+        }
+
+        ImGui.SameLine();
+
+        using var content = ImRaii.Child("##cfgContent", new Vector2(0, avail.Y), false);
+        if (!content) return;
+
+        switch (_tab)
+        {
+            case ConfigTab.General: DrawGeneralTab(); break;
+            case ConfigTab.Filters: DrawFiltersTab(); break;
+            case ConfigTab.Account: DrawAccountTab(); break;
+            case ConfigTab.Debug:   DrawDebugTab();   break;
+            case ConfigTab.About:   DrawAboutTab();   break;
+        }
+    }
+
+    private void DrawSidebar(float width)
+    {
+        float scale = ImGuiHelpers.GlobalScale;
+        var   btn   = new Vector2(width - 8f * scale, 30f * scale);
+
+        var items = new List<(ConfigTab Tab, FontAwesomeIcon Icon, string Label)>
+        {
+            (ConfigTab.General, FontAwesomeIcon.SlidersH, "General"),
+            (ConfigTab.Filters, FontAwesomeIcon.Filter,   "Filters"),
+        };
+        if (_config.EnableAccountLinking)
+            items.Add((ConfigTab.Account, FontAwesomeIcon.Link, "Account"));
+        items.Add((ConfigTab.Debug, FontAwesomeIcon.Bug,        "Debug"));
+        items.Add((ConfigTab.About, FontAwesomeIcon.InfoCircle, "About"));
+
+        ImGui.SetCursorPos(new Vector2(4f * scale, 6f * scale));
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(0, 6f * scale)))
+        {
+            foreach (var (tab, icon, label) in items)
             {
-                if (ImGui.BeginTabItem("Account")) { DrawAccountTab(); ImGui.EndTabItem(); }
+                ImGui.SetCursorPosX(4f * scale);
+                if (Ui.SidebarButton($"cfg{tab}", icon, label, tab == _tab, btn))
+                    _tab = tab;
             }
-            if (ImGui.BeginTabItem("Debug"))   { DrawDebugTab();   ImGui.EndTabItem(); }
-            if (ImGui.BeginTabItem("About"))   { DrawAboutTab();   ImGui.EndTabItem(); }
-            ImGui.EndTabBar();
         }
     }
 
@@ -76,15 +133,13 @@ public class ConfigWindow : Window
 
     private void DrawPluginDependencies()
     {
-        ImGui.TextUnformatted("Optional Plugins:");
+        Ui.Dim("Optional plugins:");
         ImGui.SameLine();
 
         bool lifestreamAvail = _lifestream.IsAvailable();
-        ImGui.TextColored(
-            lifestreamAvail ? new Vector4(0.2f, 0.9f, 0.4f, 1f) : new Vector4(1f, 1f, 1f, 0.3f),
-            "Lifestream");
+        ImGui.TextColored(lifestreamAvail ? Ui.Green : Ui.TextFaint, "Lifestream");
         if (ImGui.IsItemHovered())
-            ImGui.SetTooltip(lifestreamAvail
+            Ui.Tooltip(lifestreamAvail
                 ? "Lifestream is available — Go to Venue and Save Address are enabled."
                 : "Lifestream not found. Install it to enable Go to Venue and Save Address.");
     }
@@ -101,7 +156,7 @@ public class ConfigWindow : Window
         { _config.ShowWindowOnLogin = showOnLogin; _plugin.SaveConfig(); }
 
         bool showViewerCount = _config.ShowViewerCount;
-        if (ImGui.Checkbox("Show viewer count on cards", ref showViewerCount))
+        if (ImGui.Checkbox("Show viewer counts in lists", ref showViewerCount))
         { _config.ShowViewerCount = showViewerCount; _plugin.SaveConfig(); }
 
         bool showDtr = _config.ShowDtrBar;
@@ -196,8 +251,7 @@ public class ConfigWindow : Window
 
     private static void SectionHeader(string title)
     {
-        ImGui.TextColored(new Vector4(1f, 0.42f, 0.55f, 1f), title);
-        ImGui.Separator();
+        Ui.SectionHeader(title);
         ImGui.Spacing();
     }
 
@@ -224,13 +278,13 @@ public class ConfigWindow : Window
         if (!string.IsNullOrEmpty(_accountStatus))
         {
             ImGui.Spacing();
-            ImGui.TextColored(new Vector4(0.7f, 0.7f, 0.7f, 1f), _accountStatus);
+            ImGui.TextColored(Ui.TextDim, _accountStatus);
         }
     }
 
     private void DrawLinkedState()
     {
-        ImGui.TextColored(new Vector4(0.2f, 0.9f, 0.4f, 1f), "✓ Linked to XIVRollaDeck.com");
+        ImGui.TextColored(Ui.Green, "✓ Linked to XIVRollaDeck.com");
         ImGui.Spacing();
         ImGui.TextDisabled("Your saved DJs and venues sync with your web account.");
         ImGui.Spacing();
@@ -253,7 +307,7 @@ public class ConfigWindow : Window
         if (!string.IsNullOrEmpty(_syncStatus))
         {
             ImGui.SameLine();
-            ImGui.TextColored(new Vector4(0.4f, 0.9f, 0.5f, 1f), _syncStatus);
+            ImGui.TextColored(Ui.Green, _syncStatus);
         }
 
         ImGui.Spacing();
@@ -548,7 +602,7 @@ public class ConfigWindow : Window
         var hd = Plugin.HousingDetector.GetDebugState();
 
         ImGui.TextColored(
-            hd.InHousing ? new Vector4(0.2f, 0.9f, 0.4f, 1f) : new Vector4(1f, 1f, 1f, 0.4f),
+            hd.InHousing ? Ui.Green : Ui.TextFaint,
             hd.InHousing ? "IN HOUSING" : "Not in housing");
 
         ImGui.TextUnformatted($"DC:            {(string.IsNullOrEmpty(hd.PlayerDC) ? "(unknown)" : hd.PlayerDC)}");
@@ -559,7 +613,7 @@ public class ConfigWindow : Window
         ImGui.TextUnformatted($"Address key:   {(string.IsNullOrEmpty(hd.AddressKey) ? "(none)" : hd.AddressKey)}");
 
         if (hd.CooldownActive)
-            ImGui.TextColored(new Vector4(1f, 0.8f, 0.2f, 1f),
+            ImGui.TextColored(Ui.Gold,
                 $"Cooldown active until {hd.CooldownUntil:HH:mm:ss}");
         else
             ImGui.TextDisabled("No cooldown active");
@@ -572,7 +626,7 @@ public class ConfigWindow : Window
 
         if (djActive)
         {
-            ImGui.TextColored(new Vector4(1f, 0.6f, 0.1f, 1f), "\u26a0 Debug DJ is LIVE in the app");
+            ImGui.TextColored(Ui.Gold, "\u26a0 Debug DJ is LIVE in the app");
         }
         else
         {
@@ -627,7 +681,7 @@ public class ConfigWindow : Window
         bool evActive = _refresh.HasDebugFakeEvent;
 
         if (evActive)
-            ImGui.TextColored(new Vector4(1f, 0.6f, 0.1f, 1f), "\u26a0 Debug Event is LIVE in the app");
+            ImGui.TextColored(Ui.Gold, "\u26a0 Debug Event is LIVE in the app");
         else
             ImGui.TextDisabled("Debug Event: off");
 
@@ -699,7 +753,7 @@ public class ConfigWindow : Window
         {
             bool matched = _favorites.IsVenueTrackedForDj(dj);
             ImGui.TextColored(
-                matched ? new Vector4(0.7f, 0.4f, 1f, 1f) : new Vector4(1f, 1f, 1f, 0.6f),
+                matched ? Ui.Violet : Ui.TextDim,
                 $"{dj.DjName} → {dj.VenueName ?? "(no venue)"}{(matched ? "  ✓ MATCHED" : "")}");
         }
     }
@@ -710,9 +764,7 @@ public class ConfigWindow : Window
     {
         ImGui.Spacing();
 
-        ImGui.SetWindowFontScale(1.3f);
-        ImGui.TextColored(new Vector4(1f, 0.42f, 0.55f, 1f), "XIV Rolladeck");
-        ImGui.SetWindowFontScale(1.0f);
+        ImGui.TextColored(Ui.Accent, "XIV Rolladeck");
 
         ImGui.Spacing();
         ImGui.TextWrapped("The in-game companion for xivrolladeck.com. Browse live FFXIV DJs and open venues, track your favourites, and teleport directly to venues — without leaving the game.");

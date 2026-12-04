@@ -31,9 +31,9 @@ XIVRolladeck/
 │   ├── RegionLookup.cs    # Derived: DataCenter → Region
 │   └── WorldToDcMap.cs    # Derived: World → DataCenter
 └── UI/
-    ├── BaseCard.cs        # Abstract card renderer (layout, banner, actions)
-    ├── DJCard.cs          # DJ card (extends BaseCard)
-    ├── VenueCard.cs       # Venue card (extends BaseCard)
+    ├── Ui.cs              # Theme (palette + PushTheme), flat icon buttons, avatar/logo drawing, RowScope
+    ├── RowActions.cs      # Every row action (copy, go, watch, save, open pages) in one place
+    ├── Lists/             # Dense table views: DjList, VenueList, EventList, PartyFinderList
     ├── MainWindow.cs      # Main plugin window, tab management
     └── ConfigWindow.cs    # Settings window
 ```
@@ -62,7 +62,7 @@ Plugin.cs (root)
                               FavoritesManager
                               Configuration
                               IPCLifestream
-                              DJCard / VenueCard
+                              RowActions, DjList / VenueList / EventList / PartyFinderList
 ```
 
 **Types** (Enums, LiveDJ, Venue, RegionData, etc.) have no dependencies — they are pure data.
@@ -93,8 +93,8 @@ IFramework.Update (every frame)
 ### 1. Enrich-on-Fetch
 `LiveDJService` fills in missing `DataCenter` and `Region` fields from `WorldToDcMap` immediately after fetching. Every consumer downstream sees complete data — nothing needs to look up world mappings itself.
 
-### 2. Dual Render Channel (Cards)
-`BaseCard` uses ImGui draw channel splitting: channel 0 for backgrounds, channel 1 for content. This allows the background rect to be drawn *after* the content is laid out (so the card knows its height), but *appear behind* it visually. See `BaseCard.BeginCard()` / `EndCard()`.
+### 2. Row Scope (Table Lists)
+Each list is an ImGui table. `RowScope` lays a full-row selectable under the cells so the whole row highlights, is clickable and takes a right-click menu, while the inline icon buttons on top still get their own clicks (`AllowItemOverlap`). A row click is only acted on after the row's buttons are drawn, so clicking a disabled button never falls through to the row. Banners are not drawn in the row — they appear in the hover tooltip and are only fetched on first hover.
 
 ### 3. Notification De-duplication
 `NotificationManager` keeps two sets: what is currently live, and what has already been notified this session. A notification only fires on the offline→live transition, and only once per session per item. This prevents repeated toasts on every refresh.

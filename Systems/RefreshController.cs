@@ -40,6 +40,9 @@ public class RefreshController : IDisposable
 
     public DateTime LastUpdated { get; private set; } = DateTime.MinValue;
 
+    /// <summary>Why the most recent fetch failed, or empty if it succeeded.</summary>
+    public string LastError => _service.LastError;
+
     public event Action? OnDataUpdated;
 
     public RefreshController(IFramework framework, LiveDJService service, Configuration config, NotificationManager notifications, IPluginLog log)
@@ -186,7 +189,10 @@ public class RefreshController : IDisposable
             // Apply region/DC/world/search filtering for display only
             PublishLiveState(allDjs, allVenues, allEvents);
             ApplyFilters(allDjs, allVenues, allEvents);
-            LastUpdated = DateTime.Now;
+            // Only claim a fresh update when the fetch actually succeeded — on failure the
+            // service keeps its previous data, so "Updated just now" would be misleading.
+            if (string.IsNullOrEmpty(_service.LastError))
+                LastUpdated = DateTime.Now;
             OnDataUpdated?.Invoke();
         }
         finally

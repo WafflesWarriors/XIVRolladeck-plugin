@@ -12,11 +12,11 @@ See who's spinning in Eorzea right now — and teleport there without ever leavi
 - **Live Venues** — Browse the same data organized by venue instead of by DJ.
 - **Events** — See official and community events happening now or later today, complete with lineup, venue, and location — with a bell button to get reminded ~15 minutes before one starts.
 - **Party Finder matching** — XIV Rolladeck parses Party Finder listings for housing addresses and cross-references them against the venue directory, showing which PF listings are known Rolladeck venues and which look open right now.
-- **Track DJs & Venues** — Click the ★ star next to any DJ or venue name to track them, or right-click a card for a full context menu (copy address, go to venue, save address, watch, track/untrack). You can favorite DJs and venues even while they're offline — add a DJ by name or search the venue directory directly from the Saved tabs. You'll see at a glance whether they're live or offline, and your saved list persists between sessions.
+- **Track DJs & Venues** — Click the ★ star next to any DJ or venue name to track them, or right-click a row for a full context menu (copy address, go to venue, save address, watch, track/untrack). You can favorite DJs and venues even while they're offline — add a DJ by name or search the venue directory directly from the Saved tabs. You'll see at a glance whether they're live or offline, and your saved list persists between sessions.
 - **In-game notifications** — Get a Dalamud toast notification the moment a DJ or venue you've tracked goes live.
 - **Server info bar entry** — An optional "♪ N" entry in the game's server info bar shows the current live DJ count at a glance; click it to open the plugin.
 - **`/rolladeck <name>` search** — Jump straight to a search from chat without opening the window first.
-- **Card & Compact views** — Switch between full banner cards and a dense one-line-per-entry list from the view toggle on any tab.
+- **Clean table layout** — A flat, dark UI with an icon sidebar and dense, scannable tables. Hover a row to see its banner and full details; right-click for more actions.
 - **One-click teleport** — If you have the [Lifestream](https://github.com/NightmareXIV/Lifestream) plugin installed, you can teleport directly to any venue's housing address with a single button.
 - **Lifestream address book** — Save a venue's address to Lifestream's address book under a "Rolladeck addresses" folder so you can revisit it later.
 - **Venue detection** — When you enter a player housing plot where a DJ is streaming live, you automatically receive a clickable Dalamud notification with the DJ's name and banner. An optional Echo chat line with a watch link is also printed. All five housing districts are supported.
@@ -55,11 +55,11 @@ Type `/rolladeck` in chat to open the main window, or `/rolladeck <name>` to ope
 | **Saved DJs** | Your tracked DJs — split into live now and offline. Shows as **Fav DJs** when linked to a web account. |
 | **Saved Venues** | Your tracked venues — split into live now and offline. Shows as **Fav Venues** when linked to a web account. |
 
-Every tab has a **Data Center filter**, a **Card/Compact view toggle**, and a **sort button** (Random, Viewers, Alphabetical, By Data Center, or Nearest to Me) in its header.
+The sidebar on the left switches tabs (the badge shows how many are live) and holds Refresh, the Lifestream address book and Settings at the bottom. The live tabs have a search box, a **Data Center filter** and a **sort button** (Random, Viewers, Alphabetical, By Data Center, or Nearest to Me); the Fav tabs have the sort button and the "add" box.
 
-### DJ & Venue Cards
+### DJ & Venue Rows
 
-Each card has a **★ star toggle** next to the name to track or untrack, and **right-clicking the name** opens a context menu with the same actions plus Track/Untrack. The action bar (or the icon row in Compact view) includes:
+Each row has a **★ star** at the left to track or untrack. **Hover a row** to see the banner, stream title and address; **click it** to open the profile; **right-click** for a menu with the same actions plus Track/Untrack. The icon buttons on the right are:
 
 - **Copy Address** — Copies the full housing address to your clipboard.
 - **Save Address** — Saves the housing address to Lifestream's address book under a "Rolladeck addresses" folder *(requires Lifestream plugin)*.
@@ -80,7 +80,7 @@ Open the config window by clicking the **⚙** icon in the main window header, o
 
 | Setting | Default | Description |
 |---------|---------|-------------|
-| Show viewer count | On | Displays the Twitch viewer count on each DJ card |
+| Show viewer count | On | Shows the Twitch viewer count in the DJ and venue lists |
 | Show live DJ count in server info bar | On | Adds a "♪ N" entry to the game's server info bar; click it to open the plugin |
 | Open streams using Rolladeck watch page | On | Opens `xivrolladeck.com/?watch=...` instead of going directly to Twitch |
 | Enable auto-refresh | On | Automatically refreshes the live list in the background |
