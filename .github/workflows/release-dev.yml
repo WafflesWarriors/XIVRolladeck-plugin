@@ -14,6 +14,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so the repo-dev.json commit can rebase onto dev
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -47,55 +49,56 @@ jobs:
           fi
           echo "Found: $ZIP"
 
+      # The dev-latest prerelease is replaced on every push to dev. --cleanup-tag also
+      # removes the old tag so the new one points at the commit that was just built.
       - name: Delete existing dev-latest release (if exists)
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete dev-latest \
-            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --repo "$GITHUB_REPOSITORY" \
+            --cleanup-tag \
             --yes 2>/dev/null || true
 
-      - name: Create dev-latest release on dist repo
+      - name: Create dev-latest release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create dev-latest \
             bin/x64/Release/XIVRolladeck/latest.zip \
-            --repo XIVRolladeck/XIVRolladeckPlugin \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "Dev Build ($(date -u +'%Y-%m-%d %H:%M UTC'))" \
             --notes "Latest dev build — not for general use." \
             --prerelease
 
-      - name: Update repo-dev.json in dist repo
+      # repo-dev.json is committed back to the dev branch (not master), so testers read
+      # it from the dev branch's raw URL and master stays untouched by dev builds.
+      # GITHUB_TOKEN pushes don't trigger workflows, and the message carries [skip ci],
+      # so this can't loop back into another dev run.
+      - name: Update repo-dev.json
         shell: bash
-        env:
-          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
           TIMESTAMP=$(date +%s)
 
           jq --argjson t "$TIMESTAMP" \
             '.[0].LastUpdate = $t' \
             repo-dev.json > updated-repo-dev.json
+          mv updated-repo-dev.json repo-dev.json
 
-          FILE_SHA=$(curl -s \
-            -H "Authorization: token $DIST_TOKEN" \
-            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo-dev.json" \
-            | jq -r '.sha // empty')
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add repo-dev.json
 
-          CONTENT=$(base64 -w 0 updated-repo-dev.json 2>/dev/null || base64 updated-repo-dev.json)
-
-          PAYLOAD="{\"message\": \"chore: dev build $(date -u +'%Y-%m-%d %H:%M')\", \"content\": \"$CONTENT\""
-          if [ -n "$FILE_SHA" ]; then
-            PAYLOAD="$PAYLOAD, \"sha\": \"$FILE_SHA\""
+          if git diff --cached --quiet; then
+            echo "repo-dev.json already up to date."
+            exit 0
           fi
-          PAYLOAD="$PAYLOAD}"
 
-          curl -s -X PUT \
-            -H "Authorization: token $DIST_TOKEN" \
-            -H "Content-Type: application/json" \
-            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo-dev.json" \
-            -d "$PAYLOAD"
+          git commit -m "chore: dev build $(date -u +'%Y-%m-%d %H:%M') [skip ci]"
+          git pull --rebase origin dev
+          git push origin HEAD:dev
 
-          echo "repo-dev.json updated in XIVRolladeck/XIVRolladeckPlugin."
+          echo "repo-dev.json updated."

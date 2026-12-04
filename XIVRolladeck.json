@@ -6,11 +6,11 @@
   "InternalName": "XIVRolladeck",
   "AssemblyVersion": "1.5.1.0",
   "TestingAssemblyVersion": "1.5.1.0",
-  "RepoUrl": "https://github.com/Yodhrin13/XIVRolladeck",
+  "RepoUrl": "https://github.com/WafflesWarriors/XIVRolladeck-plugin",
   "ApplicableVersion": "any",
   "DalamudApiLevel": 15,
   "LoadPriority": 0,
   "ImageUrls": [],
-  "IconUrl": "https://raw.githubusercontent.com/XIVRolladeck/XIVRolladeckPlugin/main/icon.png",
+  "IconUrl": "https://raw.githubusercontent.com/WafflesWarriors/XIVRolladeck-plugin/master/icon.png",
   "Tags": ["DJ", "venue", "music", "entertainment", "social"]
 }

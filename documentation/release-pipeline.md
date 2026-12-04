@@ -2,25 +2,26 @@
 
 ## Overview
 
-The CI/CD pipeline automates building and publishing the plugin. It runs entirely on GitHub Actions inside the **private source repo** and pushes all public-facing output to the **public dist repo** — no manual file uploads needed.
+The CI/CD pipeline automates building and publishing the plugin. It runs entirely on GitHub Actions inside a single repo, **`WafflesWarriors/XIVRolladeck-plugin`**, which holds the source, the releases and the plugin manifests — no separate distribution repo, no personal access token, and no manual file uploads.
+
+> **History:** this used to be two repos — a private source repo (`Yodhrin13/XIVRolladeck`) and a public distribution repo (`XIVRolladeck/XIVRolladeckPlugin`). The source repo was transferred to `WafflesWarriors/XIVRolladeck-plugin` and the old distribution repo is archived (read-only), so everything now lives in one place. Old `Yodhrin13/XIVRolladeck` URLs redirect to the new repo.
 
 Two distribution channels exist:
 
-| Channel | Branch | Dist repo file | Who uses it |
+| Channel | Branch | Manifest file | Who uses it |
 |---|---|---|---|
 | **Dev** | `dev` | `repo-dev.json` | Internal testers only |
 | **Prod** | `master` | `repo.json` | All public users |
 
 ---
 
-## Repos Involved
+## Repo
 
 | Repo | Visibility | Purpose |
 |------|------------|---------|
-| `github.com/Yodhrin13/XIVRolladeck` | Private | Plugin source code — all development happens here |
-| `github.com/XIVRolladeck/XIVRolladeckPlugin` | Public | Distribution only — releases, `repo.json`, `repo-dev.json`, `icon.png` |
+| `github.com/WafflesWarriors/XIVRolladeck-plugin` | Public | Source code, GitHub Releases (`latest.zip`), `repo.json`, `repo-dev.json`, `icon.png` |
 
-Users never see the source repo. Everything they interact with comes from the public dist repo.
+Default branch is `master`. Because the repo is public, never commit secrets, local settings or personal paths.
 
 ---
 
@@ -34,20 +35,24 @@ The `dev` branch is where all active development happens. It lets contributors c
 
 Every push to `dev` automatically:
 1. Builds the plugin (Release config)
-2. Overwrites the `dev-latest` pre-release on the dist repo with the new zip
-3. Updates `repo-dev.json` with the current timestamp
+2. Replaces the `dev-latest` pre-release with the new zip (the old tag is deleted too, so the new tag points at the commit that was just built)
+3. Commits an updated `LastUpdate` timestamp to `repo-dev.json` **on the `dev` branch** (message ends in `[skip ci]`, so it doesn't re-trigger the workflow)
 
 There is always exactly one dev release — it gets overwritten on every push. No version bumping needed for dev.
+
+Dev builds never touch `master`; the dev manifest is read from the `dev` branch.
 
 ### Tester Setup (one time)
 
 In Dalamud: **Settings → Experimental → Custom Plugin Repositories**, add:
 
 ```
-https://raw.githubusercontent.com/XIVRolladeck/XIVRolladeckPlugin/main/repo-dev.json
+https://raw.githubusercontent.com/WafflesWarriors/XIVRolladeck-plugin/dev/repo-dev.json
 ```
 
 Install **"XIV Rolladeck (Dev)"**. Dalamud will pick up new dev builds automatically on its next update check.
+
+> Testers who added the old URL (`.../XIVRolladeck/XIVRolladeckPlugin/main/repo-dev.json`) need to replace it with the one above — the old repo is archived and no longer updated.
 
 ### Day-to-Day Dev Workflow
 
@@ -73,33 +78,43 @@ git push origin dev
 Every push to `master` automatically:
 1. Reads `AssemblyVersion` from `XIVRolladeck.json` (e.g. `1.2.6.0`)
 2. Builds the plugin (Release config)
-3. Creates a versioned release on the dist repo (e.g. `v1.2.6`)
-4. Updates `repo.json` — public users get the new version on their next Dalamud update check
+3. Creates a versioned GitHub Release in this repo (e.g. `v1.2.6`) with `latest.zip` attached — skipped if that tag already exists
+4. Updates `repo.json` (`AssemblyVersion` and `LastUpdate`) and commits it back to `master` (message ends in `[skip ci]`)
+
+`plugin.xivrolladeck.com` is served from this repo via GitHub Pages (see the `CNAME` file at the repo root), so step 4 is what publishes the new version: public users get it on their next Dalamud update check. GitHub Pages must be configured to deploy from the `master` branch, repo root.
 
 ### How to Ship from Dev to Prod
 
-**Step 1 — Bump the version in `XIVRolladeck.json`** (as part of your PR or a dedicated commit on `dev`):
+**Step 1 — Bump the version** in **both** `XIVRolladeck.json` and `XIVRolladeck.csproj` (as part of your PR or a dedicated commit on `dev`):
 ```json
 {
   "AssemblyVersion": "1.2.7.0",
   "TestingAssemblyVersion": "1.2.7.0"
 }
 ```
+```xml
+<Version>1.2.7</Version>
+```
+Do **not** edit `repo.json` by hand — CI rewrites its version and timestamp.
 
 **Step 2 — Open a PR from `dev` → `master`** on GitHub. Have at least one other person review/test the dev build before merging.
 
 **Step 3 — Merge the PR.** The prod CI fires automatically. Within ~3 minutes:
-- A new versioned release appears on the dist repo with `latest.zip` attached
-- `repo.json` is updated with the new version and timestamp
+- A new versioned release appears on the Releases page with `latest.zip` attached
+- `repo.json` is updated on `master` with the new version and timestamp
 - Public users receive the update on their next Dalamud check
 
 ### Checking the Pipeline Run
 
-Go to `github.com/Yodhrin13/XIVRolladeck` → **Actions** → click the latest **Release** workflow run. All steps should show green. The "Create release on dist repo" step prints the release URL as its final output line.
+Go to `github.com/WafflesWarriors/XIVRolladeck-plugin` → **Actions** → click the latest **Release** workflow run. All steps should show green. Then confirm the live manifest picked it up:
+
+```bash
+curl -s https://plugin.xivrolladeck.com/repo.json | grep AssemblyVersion
+```
 
 ### Version Numbering
 
-Version lives in `XIVRolladeck.json` as `AssemblyVersion` (4-part: `major.minor.patch.0`). Always bump `TestingAssemblyVersion` to match.
+Version lives in `XIVRolladeck.json` as `AssemblyVersion` (4-part: `major.minor.patch.0`) and in `XIVRolladeck.csproj` as `<Version>` (3-part). Always bump `TestingAssemblyVersion` to match.
 
 | Change type | Example |
 |---|---|
@@ -109,16 +124,22 @@ Version lives in `XIVRolladeck.json` as `AssemblyVersion` (4-part: `major.minor.
 
 ---
 
-## Dist Repo Structure (`XIVRolladeck/XIVRolladeckPlugin`)
+## Repo Structure (release-related files)
 
 ```
-repo.json          ← prod channel manifest (updated by master CI)
-repo-dev.json      ← dev channel manifest  (updated by dev CI)
+.github/workflows/
+  release.yml      ← prod pipeline (push to master)
+  release-dev.yml  ← dev pipeline  (push to dev)
+repo.json          ← prod channel manifest (version + timestamp updated by master CI)
+repo-dev.json      ← dev channel manifest  (timestamp updated by dev CI, on the dev branch)
+XIVRolladeck.json  ← plugin manifest; AssemblyVersion here drives the release tag
 icon.png           ← plugin icon
-releases/
-  latest/          ← GitHub "latest" release — always the newest prod build
-  dev-latest/      ← always the newest dev build (pre-release, overwritten each push)
+CNAME              ← maps plugin.xivrolladeck.com to GitHub Pages
 ```
+
+GitHub Releases hold the build artifacts:
+- `vX.Y.Z` — one per prod release; the "latest" release is always the newest prod build
+- `dev-latest` — pre-release, replaced on every push to `dev`
 
 ---
 
@@ -127,11 +148,11 @@ releases/
 | Channel | URL |
 |---|---|
 | **Prod** | `https://plugin.xivrolladeck.com/repo.json` |
-| **Dev (testers only)** | `https://raw.githubusercontent.com/XIVRolladeck/XIVRolladeckPlugin/main/repo-dev.json` |
+| **Dev (testers only)** | `https://raw.githubusercontent.com/WafflesWarriors/XIVRolladeck-plugin/dev/repo-dev.json` |
 
 ---
 
-## CI Files (source repo)
+## CI Files
 
 | File | Trigger | Purpose |
 |---|---|---|
@@ -140,15 +161,15 @@ releases/
 
 ---
 
-## Secrets Required
+## Secrets and Permissions
 
-The pipeline needs one secret configured in the source repo (`Yodhrin13/XIVRolladeck` → Settings → Secrets → Actions):
+No secrets are required. Both workflows use the built-in `GITHUB_TOKEN`, which needs:
 
-| Secret | Purpose |
-|--------|---------|
-| `DIST_TOKEN` | PAT from the `XIVRolladeck` GitHub account with `contents:write` access to `XIVRolladeck/XIVRolladeckPlugin` |
+- **`contents: write`** — already declared in each workflow's `permissions` block. It covers creating releases and committing the manifest back.
+- **Direct pushes allowed on `master` and `dev`** for `github-actions[bot]`. If branch protection requires pull requests on `master`, the "Update repo.json" step can't push; allow the bot to bypass, or the manifest will not update.
+- **Settings → Actions → General → Workflow permissions** set to *Read and write permissions* (otherwise the `permissions` block in the workflow can be capped by the repo default).
 
-This token is managed by Eggoless. If it expires or needs to be rotated, Eggoless generates a new one from the `XIVRolladeck` account and Yodhrin updates the secret in the source repo settings.
+The former `DIST_TOKEN` secret (a PAT for the old distribution repo) is no longer used and can be deleted.
 
 ---
 
@@ -156,9 +177,11 @@ This token is managed by Eggoless. If it expires or needs to be rotated, Eggoles
 
 | Symptom | Likely cause | Fix |
 |---------|-------------|-----|
-| Prod CI didn't fire after merge | Merge didn't land on `master`, or Actions are paused | Check the Actions tab on the source repo |
+| Prod CI didn't fire after merge | Merge didn't land on `master`, or Actions are paused | Check the Actions tab |
 | Dev CI didn't fire after push | Push wasn't to `dev` branch | Confirm branch name and check Actions tab |
 | Build step fails | Code won't compile | Fix the code, push to the relevant branch |
-| "Create release on dist repo" fails | `DIST_TOKEN` expired or wrong permissions | Eggoless rotates the PAT, Yodhrin updates the secret |
+| "Create release" fails with a permissions error | Workflow token is read-only | Set Workflow permissions to *Read and write* in repo Settings → Actions |
 | Release created but no `latest.zip` | Build artifact path mismatch | Check the Verify step output in the Actions log |
-| `repo.json` not updated | GitHub API call failed | Check the final step log for curl error output |
+| "Update repo.json" fails on `git push` | Branch protection blocks the bot, or `master` moved during the run | Allow the Actions bot to bypass protection; re-run the job |
+| Release exists but `plugin.xivrolladeck.com/repo.json` shows the old version | The `repo.json` commit didn't land, or Pages hasn't redeployed | Check the "Update repo.json" step and the Pages deployment in the Actions tab |
+| Users see the new version but get an old build | `latest.zip` on the latest release is stale | Check the `latest` release assets on the Releases page |
