@@ -78,7 +78,7 @@ git push origin dev
 Every push to `master` automatically:
 1. Reads `AssemblyVersion` from `XIVRolladeck.json` (e.g. `1.2.6.0`)
 2. Builds the plugin (Release config)
-3. Creates a versioned GitHub Release in this repo (e.g. `v1.2.6`) with `latest.zip` attached — skipped if that tag already exists
+3. Creates a versioned GitHub Release in this repo (e.g. `v1.2.6`) with `latest.zip` attached. If the release already exists and has `latest.zip`, it is left alone; if it exists without the zip, the zip is attached
 4. Updates `repo.json` (`AssemblyVersion` and `LastUpdate`) and commits it back to `master` (message ends in `[skip ci]`)
 
 `plugin.xivrolladeck.com` is served from this repo via GitHub Pages (see the `CNAME` file at the repo root), so step 4 is what publishes the new version: public users get it on their next Dalamud update check. GitHub Pages must be configured to deploy from the `master` branch, repo root.
@@ -182,6 +182,7 @@ The former `DIST_TOKEN` secret (a PAT for the old distribution repo) is no longe
 | Build step fails | Code won't compile | Fix the code, push to the relevant branch |
 | "Create release" fails with a permissions error | Workflow token is read-only | Set Workflow permissions to *Read and write* in repo Settings → Actions |
 | Release created but no `latest.zip` | Build artifact path mismatch | Check the Verify step output in the Actions log |
+| `releases/latest/download/latest.zip` returns 404 | The latest release has no `latest.zip` asset (e.g. a release made without an artifact) | Push to `master` — the Release workflow attaches the zip to an existing release that lacks it — or attach the zip by hand on the Releases page |
 | "Update repo.json" fails on `git push` | Branch protection blocks the bot, or `master` moved during the run | Allow the Actions bot to bypass protection; re-run the job |
 | Release exists but `plugin.xivrolladeck.com/repo.json` shows the old version | The `repo.json` commit didn't land, or Pages hasn't redeployed | Check the "Update repo.json" step and the Pages deployment in the Actions tab |
 | Users see the new version but get an old build | `latest.zip` on the latest release is stale | Check the `latest` release assets on the Releases page |
