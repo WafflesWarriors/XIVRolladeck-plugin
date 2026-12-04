@@ -14,6 +14,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history so the repo.json commit can rebase onto master
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -59,77 +61,55 @@ jobs:
           fi
           echo "Found: $ZIP"
 
-      # Upload the release zip to the public dist repo (XIVRolladeck/XIVRolladeckPlugin).
-      # DIST_TOKEN: PAT with contents:write on XIVRolladeck/XIVRolladeckPlugin
+      # Source, releases and manifests all live in this one repo, so the built-in
+      # GITHUB_TOKEN is enough (no separate dist repo or PAT).
       # If the release already exists (e.g. docs-only merge with no version bump),
       # skip creation and just let the repo.json update step run.
-      - name: Create release on dist repo
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.DIST_TOKEN }}
-        run: |
-          TAG="${{ steps.version.outputs.tag }}"
-          if gh release view "$TAG" --repo XIVRolladeck/XIVRolladeckPlugin > /dev/null 2>&1; then
-            echo "Release $TAG already exists — skipping creation, repo.json will still be updated."
-          else
-            gh release create "$TAG" \
-              bin/x64/Release/XIVRolladeck/latest.zip \
-              --repo XIVRolladeck/XIVRolladeckPlugin \
-              --title "$TAG" \
-              --generate-notes
-          fi
-
-      # Create a matching release on the source repo (Yodhrin13/XIVRolladeck) so the
-      # releases page stays in sync with the dist repo. No artifact attached here —
-      # the zip lives on XIVRolladeck/XIVRolladeckPlugin.
-      - name: Create release on source repo
+      - name: Create release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ steps.version.outputs.tag }}"
-          if gh release view "$TAG" --repo Yodhrin13/XIVRolladeck > /dev/null 2>&1; then
-            echo "Release $TAG already exists on source repo — skipping."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists — skipping creation, repo.json will still be updated."
           else
             gh release create "$TAG" \
-              --repo Yodhrin13/XIVRolladeck \
+              bin/x64/Release/XIVRolladeck/latest.zip \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
               --title "$TAG" \
               --generate-notes
           fi
 
-      # Update repo.json in the public dist repo with the new version.
-      - name: Update repo.json in dist repo
+      # Update repo.json in this repo with the new version and commit it back to master.
+      # plugin.xivrolladeck.com serves repo.json from the repo root (see CNAME), so
+      # this commit is what publishes the new version to users.
+      # Pushes made with GITHUB_TOKEN don't trigger workflows, and the message carries
+      # [skip ci] as well, so this can't loop back into another release run.
+      - name: Update repo.json
         shell: bash
-        env:
-          DIST_TOKEN: ${{ secrets.DIST_TOKEN }}
         run: |
           VERSION="${{ steps.version.outputs.assembly }}"
+          TAG="${{ steps.version.outputs.tag }}"
           TIMESTAMP=$(date +%s)
 
           jq --arg v "$VERSION" --argjson t "$TIMESTAMP" \
             '.[0].AssemblyVersion = $v | .[0].LastUpdate = $t' \
             repo.json > updated-repo.json
+          mv updated-repo.json repo.json
 
-          FILE_SHA=$(curl -s \
-            -H "Authorization: token $DIST_TOKEN" \
-            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
-            | jq -r '.sha')
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add repo.json
 
-          if [ -z "$FILE_SHA" ] || [ "$FILE_SHA" = "null" ]; then
-            echo "ERROR: Could not get repo.json SHA from dist repo."
-            exit 1
+          if git diff --cached --quiet; then
+            echo "repo.json already up to date."
+            exit 0
           fi
 
-          CONTENT=$(base64 -w 0 updated-repo.json 2>/dev/null || base64 updated-repo.json)
+          git commit -m "chore: bump repo.json to $TAG [skip ci]"
+          git pull --rebase origin master
+          git push origin HEAD:master
 
-          curl -s -X PUT \
-            -H "Authorization: token $DIST_TOKEN" \
-            -H "Content-Type: application/json" \
-            "https://api.github.com/repos/XIVRolladeck/XIVRolladeckPlugin/contents/repo.json" \
-            -d "{
-              \"message\": \"chore: bump to ${{ steps.version.outputs.tag }}\",
-              \"content\": \"$CONTENT\",
-              \"sha\": \"$FILE_SHA\"
-            }"
-
-          echo "repo.json updated in XIVRolladeck/XIVRolladeckPlugin."
+          echo "repo.json updated to $VERSION."

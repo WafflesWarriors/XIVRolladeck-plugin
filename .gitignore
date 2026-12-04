@@ -363,3 +363,6 @@ MigrationBackup/
 FodyWeavers.xsd
 /XIVRolladeck.json.bak
 .vscode/settings.json
+
+# Claude Code local settings (per-machine; never commit)
+.claude/settings.local.json
