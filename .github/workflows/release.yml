@@ -63,8 +63,11 @@ jobs:
 
       # Source, releases and manifests all live in this one repo, so the built-in
       # GITHUB_TOKEN is enough (no separate dist repo or PAT).
-      # If the release already exists (e.g. docs-only merge with no version bump),
-      # skip creation and just let the repo.json update step run.
+      # If the release already exists with latest.zip (e.g. docs-only merge with no
+      # version bump), leave it alone and just let the repo.json update step run.
+      # If it exists WITHOUT latest.zip, attach the zip: releases created before the
+      # repos were consolidated were made without an artifact, and the manifest's
+      # releases/latest/download/latest.zip link 404s for them.
       - name: Create release
         shell: bash
         env:
@@ -72,7 +75,16 @@ jobs:
         run: |
           TAG="${{ steps.version.outputs.tag }}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "Release $TAG already exists — skipping creation, repo.json will still be updated."
+            # Capture first: `gh | grep -q` can trip pipefail via SIGPIPE.
+            ASSETS=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+            if grep -qx 'latest.zip' <<< "$ASSETS"; then
+              echo "Release $TAG already exists with latest.zip — skipping, repo.json will still be updated."
+            else
+              echo "Release $TAG exists but has no latest.zip — attaching it."
+              gh release upload "$TAG" \
+                bin/x64/Release/XIVRolladeck/latest.zip \
+                --repo "$GITHUB_REPOSITORY"
+            fi
           else
             gh release create "$TAG" \
               bin/x64/Release/XIVRolladeck/latest.zip \
