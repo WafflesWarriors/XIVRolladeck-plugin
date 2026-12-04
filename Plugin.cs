@@ -83,7 +83,11 @@ public sealed class Plugin : IDalamudPlugin
         PartyFinderMonitor = new Systems.PartyFinderMonitor(PartyFinder, VenueDirectory);
 
         // Fetch venue directory in background; re-evaluate any listings received before it loaded
-        FireAndForget(VenueDirectory.RefreshAsync().ContinueWith(_ => PartyFinderMonitor.Reprocess()));
+        FireAndForget(VenueDirectory.RefreshAsync().ContinueWith(_ =>
+        {
+            PartyFinderMonitor.Reprocess();
+            _favorites.EnrichFromDirectory(VenueDirectory);
+        }));
 
         // Kick off web sync on startup if linked (fire-and-forget)
         // After sync completes, reprocess so reconcile runs with the now-populated _webDjIds.
