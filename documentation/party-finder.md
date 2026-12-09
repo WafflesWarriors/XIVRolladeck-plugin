@@ -91,9 +91,9 @@ After `VenueDirectoryService.RefreshAsync()` completes (plugin startup), `PartyF
 ### What TryParse Does
 
 1. **Apartment filter** — descriptions containing `APT` (case-insensitive) are dropped immediately.
-2. **Ward + Plot** — two regex passes in order:
-   - Compact: `[Ww](\d{1,2})\s*[Pp](\d{1,3})` — matches `W8P32`, `w8 p32`, `W8-P32`, etc.
-   - Prose: `\bWard\s+(\d{1,2})\s+Plot\s+(\d{1,3})\b` — matches `Ward 8 Plot 32`
+   - Compact: `[Ww](d{1,2})[^p{L}p{N}]{0,6}[Pp]s*(d{1,3})` — `W#` and `P#` may be joined by any short run (up to 6) of spaces, punctuation or symbols, but no letters or digits. Matches `W8P32`, `W8 P32`, `W8-P32`, `W8|P32`, `W8, P32`, `W8 ★ P32`, `W8・P32`.
+   - Prose: `bWards+(d{1,2})[^p{L}p{N}]{1,6}Plots+(d{1,3})b` — matches `Ward 8 Plot 32`, `Ward 8, Plot 32`, `Ward 8 | Plot 32`
+   - If neither matches, the listing is dropped (no address).
    - If neither matches, the listing is dropped (no address).
 3. **District** — scanned against Firestore `district-abbreviations` first, then the hardcoded fallback table. Uses letter-only lookahead/lookbehind so hyphens and bullets act as separators.
 4. **Server** — three passes in order:

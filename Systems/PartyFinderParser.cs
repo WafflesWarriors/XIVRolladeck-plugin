@@ -84,14 +84,17 @@ public static partial class PartyFinderParser
         ("EM",            "Empyreum"),
     ];
 
-    // WxPy / W x P y — separator between W# and P can be spaces, hyphens, slashes,
-    // or common FFXIV bullet characters (・ • ·). Space after [Pp] allowed for "p 24" style.
+    // WxPy / W x P y — W# and P# may be joined by any short run of punctuation, spaces or symbols
+    // (up to 6 non-alphanumeric characters): "W21 P30", "W21-P30", "W21|P30", "W21, P30", "W21 ★ P30",
+    // bullet glyphs (・ • ·) and FFXIV's own icon characters. Letters and digits are NOT allowed in
+    // between, so unrelated text can't be stitched into an address. Space after [Pp] allowed for "p 24".
     // Does NOT match APT (apartment), handled by skip check below.
-    [GeneratedRegex(@"[Ww](\d{1,2})[\s/\-・•·]*[Pp]\s*(\d{1,3})", RegexOptions.None)]
+    [GeneratedRegex(@"[Ww](\d{1,2})[^\p{L}\p{N}]{0,6}[Pp]\s*(\d{1,3})", RegexOptions.None)]
     private static partial Regex WardPlotCompact();
 
-    // "Ward X Plot Y" prose format — comma allowed between ward number and "Plot"
-    [GeneratedRegex(@"\bWard\s+(\d{1,2})[\s,]+Plot\s+(\d{1,3})\b", RegexOptions.IgnoreCase)]
+    // "Ward X Plot Y" prose format — any short run of punctuation/spaces between the ward number
+    // and "Plot" ("Ward 21, Plot 30", "Ward 21 | Plot 30"), but no letters or digits.
+    [GeneratedRegex(@"\bWard\s+(\d{1,2})[^\p{L}\p{N}]{1,6}Plot\s+(\d{1,3})\b", RegexOptions.IgnoreCase)]
     private static partial Regex WardPlotProse();
 
     // Two adjacent 1-2 digit numbers separated only by non-alphanumeric characters.
